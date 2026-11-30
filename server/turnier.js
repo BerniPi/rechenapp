@@ -66,7 +66,6 @@ function einstellungenNormalisieren(e = {}) {
     gruppenGroesse,
     gruppenRunden,
     weiterProGruppe,
-    platz3: e.platz3 !== false,
     challengeMode: Boolean(e.challengeMode),
   };
 }
@@ -126,7 +125,7 @@ function setzListe(groesse) {
 
 // K.-o.-Baum generieren
 // teilnehmerIds: geordnete oder gemischte IDs (Index 0 = Setzplatz 1)
-function koBaumErstellen(teilnehmerIds, optionen = {}) {
+function koBaumErstellen(teilnehmerIds) {
   const k = teilnehmerIds.length;
   if (k < 2) {
     return { groesse: k, rundenZahl: 0, duelleRunde1: [] };
@@ -165,7 +164,6 @@ function koBaumErstellen(teilnehmerIds, optionen = {}) {
     freiloseAnzahl,
     rundenZahl,
     duelleRunde1,
-    platz3: Boolean(optionen.platz3),
   };
 }
 
@@ -391,7 +389,7 @@ function wertungSpiel(spiel, art, einstellungen = {}, rundenStart = null, runden
 
   // Plätze vergeben (bei gleicher Wertung gleicher Platz – außer nach einer Entscheidung)
   ergebnisse.forEach((e, idx) => {
-    if (!entschieden && idx > 0 && e.wertung === ergebnisse[idx - 1].wertung && e.nichtAngetreten === ergebnisse[idx - 1].nichtAngetreten) {
+    if (!entschieden && idx > 0 && e.wertung === ergebnisse[idx - 1].wertung && e.nichtAngetreten === ergebnisse[idx - 1].nichtAngetreten && e.falsch === ergebnisse[idx - 1].falsch) {
       e.platz = ergebnisse[idx - 1].platz;
     } else {
       e.platz = idx + 1;
@@ -399,6 +397,109 @@ function wertungSpiel(spiel, art, einstellungen = {}, rundenStart = null, runden
   });
 
   return ergebnisse;
+}
+
+function sekText(sek) {
+  const gerundet = Math.round(sek * 100) / 100;
+  return `${String(gerundet).replace('.', ',')} s`;
+}
+
+// Begründung ermitteln, warum Platz 1 vor Platz 2 bei Gleichstand gewonnen hat
+function siegerGrundErmitteln(spiel, ergebnis, art, einstellungen = {}, rundenStart = null) {
+  if (!ergebnis || ergebnis.length < 2 || spiel.freilos) return null;
+
+  const [e1, e2] = ergebnis;
+  if (spiel.kampflos) {
+    return { art: 'kampflos', text: 'Kampflos (Gegner hat das Turnier verlassen)' };
+  }
+  if (e1.platz === e2.platz) return null;
+
+  if (spiel.entscheidung) {
+    if (spiel.entscheidung.geloestVon) {
+      return { art: 'zusatzaufgabe', text: 'Gleichstand – durch Zusatzaufgabe entschieden' };
+    }
+    if (spiel.entscheidung.los) {
+      return { art: 'los', text: 'Gleichstand – durch Los entschieden' };
+    }
+    if (spiel.entscheidung.losEntscheidung) {
+      return { art: 'fehler', text: `Gleichstand – weniger Fehler (${e1.falsch} vs. ${e2.falsch})` };
+    }
+  }
+
+  if (!e1.nichtAngetreten && e2.nichtAngetreten) {
+    return e1.richtig === e2.richtig
+      ? { art: 'nicht_angetreten', text: 'Gegner nicht angetreten' }
+      : null;
+  }
+
+  if (art === 'aufgaben') {
+    if (e1.richtig !== e2.richtig) return null;
+    const strafeSek = einstellungen.strafe ?? 5;
+    const gesamt1 = Math.round((e1.zeit + e1.falsch * strafeSek) * 100) / 100;
+    const gesamt2 = Math.round((e2.zeit + e2.falsch * strafeSek) * 100) / 100;
+
+    if (e1.falsch === e2.falsch && e1.zeit < e2.zeit) {
+      return { art: 'zeit', text: `Gleichstand – schneller (${sekText(e1.zeit)} vs. ${sekText(e2.zeit)})` };
+    }
+    if (e1.falsch < e2.falsch && e1.zeit >= e2.zeit) {
+      if (gesamt1 < gesamt2) {
+        return {
+          art: 'strafzeit',
+          text: `Gleichstand – weniger Fehler (${e1.falsch} vs. ${e2.falsch}, inkl. Strafzeit ${sekText(gesamt1)} vs. ${sekText(gesamt2)})`,
+        };
+      }
+      return { art: 'fehler', text: `Gleichstand – weniger Fehler (${e1.falsch} vs. ${e2.falsch})` };
+    }
+    if (e1.falsch < e2.falsch && e1.zeit < e2.zeit) {
+      return {
+        art: 'zeit_und_fehler',
+        text: `Gleichstand – schneller und weniger Fehler (${sekText(e1.zeit)} vs. ${sekText(e2.zeit)}, ${e1.falsch} vs. ${e2.falsch} Fehler)`,
+      };
+    }
+    if (e1.zeit < e2.zeit && e1.falsch > e2.falsch) {
+      return {
+        art: 'strafzeit',
+        text: `Gleichstand – schneller inkl. Strafzeit (${sekText(gesamt1)} vs. ${sekText(gesamt2)})`,
+      };
+    }
+    return { art: 'zeit', text: 'Gleichstand – bessere Gesamtwertung' };
+  }
+
+  if (art === 'zeit') {
+    if (e1.richtig > e2.richtig && e1.punkte > e2.punkte) return null;
+    if (e1.punkte > e2.punkte) {
+      return {
+        art: 'fehlerabzug',
+        text: `Weniger Fehler (${e1.punkte} vs. ${e2.punkte} Punkte nach Fehlerabzug)`,
+      };
+    }
+    if (e1.falsch < e2.falsch) {
+      if (e1.richtig < e2.richtig) {
+        return {
+          art: 'fehler',
+          text: `Weniger Fehler (beide ${e1.punkte} Punkte nach Fehlerabzug, ${e1.falsch} vs. ${e2.falsch} Fehler)`,
+        };
+      }
+      return { art: 'fehler', text: `Gleichstand – weniger Fehler (${e1.falsch} vs. ${e2.falsch})` };
+    }
+    if (e1.letzterPunktUm && e2.letzterPunktUm && e1.letzterPunktUm < e2.letzterPunktUm) {
+      const basisStart = spiel.start || rundenStart || 0;
+      if (basisStart) {
+        const z1 = Math.round(Math.max(100, e1.letzterPunktUm - basisStart) / 10) / 100;
+        const z2 = Math.round(Math.max(100, e2.letzterPunktUm - basisStart) / 10) / 100;
+        if (sekText(z1) !== sekText(z2)) {
+          return {
+            art: 'letzter_punkt',
+            text: `Gleichstand – letzte richtige Aufgabe früher gelöst (${sekText(z1)} vs. ${sekText(z2)})`,
+          };
+        }
+      }
+      return { art: 'letzter_punkt', text: 'Gleichstand – letzte richtige Aufgabe früher gelöst' };
+    }
+    return { art: 'wertung', text: 'Gleichstand – bessere Gesamtwertung' };
+  }
+
+  return null;
 }
 
 // Inaktive oder zu alte Turniere aufräumen
@@ -438,6 +539,7 @@ function anlegen({ titel = '', einstellungen = {} } = {}) {
     runden: [],
     baum: null,
     gruppen: null,
+    siegerGrund: null,
     aktuelleRundeNr: 0,
   };
 
@@ -559,6 +661,7 @@ function verlassen(code, teilnehmerSchluessel) {
               { id: gegnerId, platz: 1, richtig: 0, falsch: 0, zeit: 0, punkte: 1, wertung: 1, freilos: false, nichtAngetreten: false, kampflos: true },
               { id: tn.id, platz: 2, richtig: 0, falsch: 0, zeit: 0, punkte: 0, wertung: 0, freilos: false, nichtAngetreten: true, kampflos: true },
             ];
+            sp.siegerGrund = siegerGrundErmitteln(sp, sp.ergebnis, t.einstellungen.art, t.einstellungen);
           }
         }
       });
@@ -597,6 +700,7 @@ function entfernen(t, leitungSchluessel, teilnehmerId) {
               { id: gegnerId, platz: 1, richtig: 0, falsch: 0, zeit: 0, punkte: 1, wertung: 1, freilos: false, nichtAngetreten: false, kampflos: true },
               { id: teilnehmerId, platz: 2, richtig: 0, falsch: 0, zeit: 0, punkte: 0, wertung: 0, freilos: false, nichtAngetreten: true, kampflos: true },
             ];
+            sp.siegerGrund = siegerGrundErmitteln(sp, sp.ergebnis, t.einstellungen.art, t.einstellungen);
           }
         }
       });
@@ -703,7 +807,7 @@ function rundePlanen(t) {
         setzReihenfolge = mischen(aktive.map((tn) => tn.id));
       }
 
-      const baum = koBaumErstellen(setzReihenfolge, { platz3: t.einstellungen.platz3 });
+      const baum = koBaumErstellen(setzReihenfolge);
       t.baum = baum;
 
       baum.duelleRunde1.forEach((d, idx) => {
@@ -728,6 +832,10 @@ function rundePlanen(t) {
           }
         }
 
+        const ergebnis = (d.freilos || kampflos)
+          ? wertungSpiel({ teilnehmer: teilnehmerIds, freilos: d.freilos, kampflos, sieger }, t.einstellungen.art, t.einstellungen)
+          : null;
+
         spiele.push({
           id: `r${nr}s${idx + 1}`,
           teilnehmer: teilnehmerIds,
@@ -736,10 +844,11 @@ function rundePlanen(t) {
           sieger,
           aufgaben,
           stand,
-          ergebnis: (d.freilos || kampflos)
-            ? wertungSpiel({ teilnehmer: teilnehmerIds, freilos: d.freilos, kampflos, sieger }, t.einstellungen.art, t.einstellungen)
+          ergebnis,
+          siegerGrund: ergebnis
+            ? siegerGrundErmitteln({ freilos: d.freilos, kampflos }, ergebnis, t.einstellungen.art, t.einstellungen)
             : null,
-          typ: 'ko',
+          typ: baum.rundenZahl === 1 ? 'finale' : 'ko',
         });
       });
 
@@ -763,13 +872,12 @@ function rundePlanen(t) {
       const vorRunde = t.runden[nr - 2];
       const siegerIds = [];
       vorRunde.spiele.forEach((sp) => {
-        if (sp.ergebnis && sp.ergebnis[0] && sp.typ !== 'platz3') {
+        if (sp.ergebnis && sp.ergebnis[0]) {
           siegerIds.push(sp.ergebnis[0].id);
         }
       });
 
       const istFinale = siegerIds.length === 2;
-      const istPlatz3Noetig = istFinale && t.einstellungen.platz3 && vorRunde.spiele.length === 2;
 
       for (let i = 0; i < siegerIds.length; i += 2) {
         const p1 = siegerIds[i];
@@ -796,6 +904,10 @@ function rundePlanen(t) {
           }
         }
 
+        const ergebnis = (freilos || kampflos)
+          ? wertungSpiel({ teilnehmer: teilnehmerIds, freilos, kampflos, sieger }, t.einstellungen.art, t.einstellungen)
+          : null;
+
         spiele.push({
           id: `r${nr}s${spiele.length + 1}`,
           teilnehmer: teilnehmerIds,
@@ -804,37 +916,12 @@ function rundePlanen(t) {
           sieger,
           aufgaben,
           stand,
-          ergebnis: (freilos || kampflos)
-            ? wertungSpiel({ teilnehmer: teilnehmerIds, freilos, kampflos, sieger }, t.einstellungen.art, t.einstellungen)
+          ergebnis,
+          siegerGrund: ergebnis
+            ? siegerGrundErmitteln({ freilos, kampflos }, ergebnis, t.einstellungen.art, t.einstellungen)
             : null,
           typ: istFinale ? 'finale' : 'ko',
         });
-      }
-
-      // Verlierer des Halbfinales für Spiel um Platz 3
-      if (istPlatz3Noetig) {
-        const verliererIds = [];
-        vorRunde.spiele.forEach((sp) => {
-          if (sp.ergebnis && sp.ergebnis[1] && sp.typ !== 'platz3') {
-            verliererIds.push(sp.ergebnis[1].id);
-          }
-        });
-        if (verliererIds.length === 2) {
-          const aufgaben = aufgabenErzeugen(t.einstellungen);
-          const stand = {};
-          verliererIds.forEach((id) => {
-            stand[id] = { index: 0, richtig: 0, falsch: 0, fertigUm: null, letzterPunktUm: null };
-          });
-          spiele.push({
-            id: `r${nr}s_platz3`,
-            teilnehmer: verliererIds,
-            freilos: false,
-            aufgaben,
-            stand,
-            ergebnis: null,
-            typ: 'platz3',
-          });
-        }
       }
 
       let stufe;
@@ -877,7 +964,7 @@ function starten(t, leitungSchluessel) {
   return t;
 }
 
-// Paarungen neu auslosen (nur in vorschau)
+// Paarungen neu auslosen (nur in vorschau vor der ersten Runde)
 function neuMischen(t, leitungSchluessel) {
   if (!istLeitung(t, leitungSchluessel)) {
     const err = new Error('Nicht berechtigt');
@@ -889,14 +976,17 @@ function neuMischen(t, leitungSchluessel) {
     err.status = 409;
     throw err;
   }
+  if (t.aktuelleRundeNr !== 1) {
+    const err = new Error("Befehl 'neu_mischen' ist nur vor der ersten Runde erlaubt");
+    err.status = 409;
+    throw err;
+  }
   t.zuletzt = Date.now();
 
   t.runden.pop();
-  t.aktuelleRundeNr--;
-  if (t.aktuelleRundeNr === 0) {
-    t.baum = null;
-    t.gruppen = null;
-  }
+  t.aktuelleRundeNr = 0;
+  t.baum = null;
+  t.gruppen = null;
   rundePlanen(t);
   return t;
 }
@@ -985,6 +1075,7 @@ function rundeBeenden(t, leitungSchluessel, jetzt = Date.now()) {
     if (!sp.ergebnis) {
       sp.ergebnis = wertungSpiel(sp, t.einstellungen.art, t.einstellungen, runde.start, runde.dauerMs);
     }
+    sp.siegerGrund = siegerGrundErmitteln(sp, sp.ergebnis, t.einstellungen.art, t.einstellungen, runde.start);
 
     // Statistiken bei Teilnehmern aktualisieren
     sp.ergebnis.forEach((erg) => {
@@ -1030,14 +1121,10 @@ function rundeBeenden(t, leitungSchluessel, jetzt = Date.now()) {
 
   if (istKoRunde) {
     runde.spiele.forEach((sp) => {
-      if (sp.ergebnis && sp.ergebnis.length >= 2 && sp.typ !== 'platz3') {
+      if (sp.ergebnis && sp.ergebnis.length >= 2) {
         const verliererId = sp.ergebnis[1].id;
-        const istHalbfinale = runde.stufe === 'halbfinale' || runde.spiele.length === 2;
-        // Im Halbfinale scheidet das Kind erst nach dem Spiel um Platz 3 aus
-        if (!(istHalbfinale && t.einstellungen.platz3)) {
-          const tn = t.teilnehmer.get(verliererId);
-          if (tn) tn.aktiv = false;
-        }
+        const tn = t.teilnehmer.get(verliererId);
+        if (tn) tn.aktiv = false;
       }
     });
   }
@@ -1046,9 +1133,36 @@ function rundeBeenden(t, leitungSchluessel, jetzt = Date.now()) {
   return runde;
 }
 
+function vergleicheLetzteRunde(a, b) {
+  const aAktiv = Boolean(a.erg && !a.erg.nichtAngetreten);
+  const bAktiv = Boolean(b.erg && !b.erg.nichtAngetreten);
+  if (aAktiv !== bAktiv) return aAktiv ? -1 : 1;
+
+  const aRichtig = (a.erg && a.erg.richtig) || 0;
+  const bRichtig = (b.erg && b.erg.richtig) || 0;
+  if (bRichtig !== aRichtig) return bRichtig - aRichtig;
+
+  const aWertung = (a.erg && a.erg.wertung) || 0;
+  const bWertung = (b.erg && b.erg.wertung) || 0;
+  if (bWertung !== aWertung) return bWertung - aWertung;
+
+  const aFalsch = (a.erg && a.erg.falsch) || 0;
+  const bFalsch = (b.erg && b.erg.falsch) || 0;
+  if (aFalsch !== bFalsch) return aFalsch - bFalsch;
+
+  const aZeit = (a.erg && a.erg.zeit) || 0;
+  const bZeit = (b.erg && b.erg.zeit) || 0;
+  if (aZeit !== bZeit) return aZeit - bZeit;
+
+  if ((b.tn.punkte || 0) !== (a.tn.punkte || 0)) return (b.tn.punkte || 0) - (a.tn.punkte || 0);
+  if ((b.tn.gesamtRichtig || 0) !== (a.tn.gesamtRichtig || 0)) return (b.tn.gesamtRichtig || 0) - (a.tn.gesamtRichtig || 0);
+  return (a.tn.gesamtZeit || 0) - (b.tn.gesamtZeit || 0);
+}
+
 // Gesamtplatzierung am Ende berechnen
 function turnierAbschliessen(t) {
   t.phase = 'ende';
+  t.siegerGrund = null;
   const format = t.einstellungen.format;
 
   if (format === 'sprint') {
@@ -1058,6 +1172,7 @@ function turnierAbschliessen(t) {
         const tn = t.teilnehmer.get(erg.id);
         if (tn) tn.platz = erg.platz;
       });
+      t.siegerGrund = runde1.spiele[0].siegerGrund || null;
     }
   } else if (format === 'liga') {
     // Rangliste nach Punkten
@@ -1070,11 +1185,23 @@ function turnierAbschliessen(t) {
     alle.forEach((tn, idx) => {
       tn.platz = idx + 1;
     });
+    if (alle.length >= 2 && alle[0].punkte === alle[1].punkte) {
+      if (alle[0].gesamtRichtig !== alle[1].gesamtRichtig) {
+        t.siegerGrund = {
+          art: 'richtig',
+          text: `Punktgleichheit (${alle[0].punkte} Punkte) – mehr richtige Aufgaben gesamt (${alle[0].gesamtRichtig} vs. ${alle[1].gesamtRichtig})`,
+        };
+      } else if (alle[0].gesamtZeit !== alle[1].gesamtZeit) {
+        t.siegerGrund = {
+          art: 'zeit',
+          text: `Punktgleichheit (${alle[0].punkte} Punkte, ${alle[0].gesamtRichtig} richtig) – schneller (${sekText(alle[0].gesamtZeit)} vs. ${sekText(alle[1].gesamtZeit)})`,
+        };
+      }
+    }
   } else {
-    // K.-o. oder Gruppenphase -> K.-o.
+    // K.-o. oder Gruppenphase -> K.-o. (ohne Spiel um Platz 3, Ausgeschiedene nach richtiger Anzahl der letzten Runde gereiht)
     const letzteRunde = t.runden[t.runden.length - 1];
     const finaleSpiel = letzteRunde && letzteRunde.spiele.find((sp) => sp.typ === 'finale' || letzteRunde.stufe === 'finale');
-    const platz3Spiel = letzteRunde && letzteRunde.spiele.find((sp) => sp.typ === 'platz3');
 
     if (finaleSpiel && finaleSpiel.ergebnis) {
       if (finaleSpiel.ergebnis[0]) {
@@ -1085,48 +1212,60 @@ function turnierAbschliessen(t) {
         const tn2 = t.teilnehmer.get(finaleSpiel.ergebnis[1].id);
         if (tn2) tn2.platz = 2;
       }
+      t.siegerGrund = finaleSpiel.siegerGrund || null;
     }
 
-    if (platz3Spiel && platz3Spiel.ergebnis) {
-      if (platz3Spiel.ergebnis[0]) {
-        const tn3 = t.teilnehmer.get(platz3Spiel.ergebnis[0].id);
-        if (tn3) tn3.platz = 3;
-      }
-      if (platz3Spiel.ergebnis[1]) {
-        const tn4 = t.teilnehmer.get(platz3Spiel.ergebnis[1].id);
-        if (tn4) tn4.platz = 4;
-      }
-    }
-
-    // Platzierungen für früher ausgeschiedene Teilnehmer
-    let naechsterPlatz = (platz3Spiel ? 5 : 3);
+    let naechsterPlatz = 3;
     for (let rIdx = t.runden.length - 1; rIdx >= 0; rIdx--) {
       const r = t.runden[rIdx];
+      if (r.stufe === 'gruppe') continue;
       const verliererDerRunde = [];
+      const gesehen = new Set();
       r.spiele.forEach((sp) => {
-        if (sp.ergebnis && sp.ergebnis.length >= 2 && sp.typ !== 'platz3') {
-          const vid = sp.ergebnis[1].id;
-          const tn = t.teilnehmer.get(vid);
-          if (tn && tn.platz === null) {
-            verliererDerRunde.push(tn);
+        if (sp.ergebnis && sp.ergebnis.length >= 2) {
+          const ergVerlierer = sp.ergebnis[1];
+          const tn = t.teilnehmer.get(ergVerlierer.id);
+          if (tn && tn.platz === null && !gesehen.has(tn.id)) {
+            gesehen.add(tn.id);
+            verliererDerRunde.push({ tn, erg: ergVerlierer });
           }
         }
       });
       if (verliererDerRunde.length > 0) {
-        const platzStr = verliererDerRunde.length === 1 ? naechsterPlatz : `${naechsterPlatz}–${naechsterPlatz + verliererDerRunde.length - 1}`;
-        verliererDerRunde.forEach((tn) => {
-          tn.platz = platzStr;
+        verliererDerRunde.sort(vergleicheLetzteRunde);
+        verliererDerRunde.forEach((item) => {
+          item.tn.platz = naechsterPlatz++;
         });
-        naechsterPlatz += verliererDerRunde.length;
       }
     }
 
-    // Falls Kinder noch keinen Platz haben (z. B. in der Gruppenphase ausgeschieden)
+    // In der Gruppenphase oder vorzeitig ausgeschiedene Teilnehmer ebenfalls eindeutig reihen
+    const rest = [];
     t.teilnehmer.forEach((tn) => {
       if (tn.platz === null) {
-        tn.platz = naechsterPlatz;
+        let letztesErg = null;
+        for (let rIdx = t.runden.length - 1; rIdx >= 0; rIdx--) {
+          const r = t.runden[rIdx];
+          for (const sp of r.spiele) {
+            if (sp.ergebnis) {
+              const e = sp.ergebnis.find((x) => x.id === tn.id);
+              if (e) {
+                letztesErg = e;
+                break;
+              }
+            }
+          }
+          if (letztesErg) break;
+        }
+        rest.push({ tn, erg: letztesErg });
       }
     });
+    if (rest.length > 0) {
+      rest.sort(vergleicheLetzteRunde);
+      rest.forEach((item) => {
+        item.tn.platz = naechsterPlatz++;
+      });
+    }
   }
 }
 
@@ -1187,6 +1326,8 @@ function abbrechen(t, leitungSchluessel) {
     runde.start = 0;
     runde.spiele.forEach((sp) => {
       sp.ergebnis = null;
+      sp.siegerGrund = null;
+      sp.entscheidung = null;
       if (sp.stand) {
         Object.keys(sp.stand).forEach((id) => {
           sp.stand[id] = { index: 0, richtig: 0, falsch: 0, fertigUm: null, letzterPunktUm: null };
@@ -1243,6 +1384,7 @@ function antworten(t, teilnehmerSchluessel, { spiel: spielId, index, wert }, jet
     if (istRichtig) {
       spiel.entscheidung.geloestVon = tn.id;
       spiel.ergebnis = wertungSpiel(spiel, t.einstellungen.art, t.einstellungen, runde.start, runde.dauerMs);
+      spiel.siegerGrund = siegerGrundErmitteln(spiel, spiel.ergebnis, t.einstellungen.art, t.einstellungen, runde.start);
 
       const nochOffen = runde.spiele.some(
         (sp) => sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung
@@ -1253,13 +1395,10 @@ function antworten(t, teilnehmerSchluessel, { spiel: spielId, index, wert }, jet
         const istKoRunde = format === 'ko' || t.inKoPhase;
         if (istKoRunde) {
           runde.spiele.forEach((sp) => {
-            if (sp.ergebnis && sp.ergebnis.length >= 2 && sp.typ !== 'platz3') {
+            if (sp.ergebnis && sp.ergebnis.length >= 2) {
               const verliererId = sp.ergebnis[1].id;
-              const istHalbfinale = runde.stufe === 'halbfinale' || runde.spiele.length === 2;
-              if (!(istHalbfinale && t.einstellungen.platz3)) {
-                const verliererTn = t.teilnehmer.get(verliererId);
-                if (verliererTn) verliererTn.aktiv = false;
-              }
+              const verliererTn = t.teilnehmer.get(verliererId);
+              if (verliererTn) verliererTn.aktiv = false;
             }
           });
         }
@@ -1385,6 +1524,7 @@ function entscheidungTimeoutAufloesen(t, jetzt = Date.now()) {
       }
       sp.entscheidung.losEntscheidung = siegerId;
       sp.ergebnis = wertungSpiel(sp, t.einstellungen.art, t.einstellungen, runde.start, runde.dauerMs);
+      sp.siegerGrund = siegerGrundErmitteln(sp, sp.ergebnis, t.einstellungen.art, t.einstellungen, runde.start);
     }
   });
 
@@ -1392,13 +1532,10 @@ function entscheidungTimeoutAufloesen(t, jetzt = Date.now()) {
   const istKoRunde = format === 'ko' || t.inKoPhase;
   if (istKoRunde) {
     runde.spiele.forEach((sp) => {
-      if (sp.ergebnis && sp.ergebnis.length >= 2 && sp.typ !== 'platz3') {
+      if (sp.ergebnis && sp.ergebnis.length >= 2) {
         const verliererId = sp.ergebnis[1].id;
-        const istHalbfinale = runde.stufe === 'halbfinale' || runde.spiele.length === 2;
-        if (!(istHalbfinale && t.einstellungen.platz3)) {
-          const verliererTn = t.teilnehmer.get(verliererId);
-          if (verliererTn) verliererTn.aktiv = false;
-        }
+        const verliererTn = t.teilnehmer.get(verliererId);
+        if (verliererTn) verliererTn.aktiv = false;
       }
     });
   }
@@ -1426,6 +1563,7 @@ function neuesTurnierGleicheKinder(t, leitungSchluessel) {
   t.baum = null;
   t.gruppen = null;
   t.inKoPhase = false;
+  t.siegerGrund = null;
   t.aktuelleRundeNr = 0;
   for (const tn of t.teilnehmer.values()) {
     tn.aktiv = true;
@@ -1473,6 +1611,7 @@ module.exports = {
   gruppenKoSetzung,
   koBaumErstellen,
   wertungSpiel,
+  siegerGrundErmitteln,
   aufgabenFuerKind,
   aufgabenErzeugen,
   aufraeumen,

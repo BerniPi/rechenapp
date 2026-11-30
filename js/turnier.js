@@ -811,8 +811,24 @@
     return `${e.richtig} richtig${fehlerTeil} (${e.zeit} s)`;
   }
 
+  function istLetzteRunde(runde) {
+    if (!runde) return false;
+    const einst = (aktuellerZustand && aktuellerZustand.einstellungen) || {};
+    if (einst.format === 'sprint') return true;
+    if (einst.format === 'liga' && runde.nr >= (einst.ligaRunden || 3)) return true;
+    return runde.stufe === 'finale' || (Array.isArray(runde.spiele) && runde.spiele.some((sp) => sp.typ === 'finale'));
+  }
+
   function ergebnisRendern(runde) {
     if (!runde) return;
+    const titelEl = $('#ergebnis-titel');
+    if (titelEl) {
+      titelEl.textContent = runde.stufe === 'finale' ? '🏆 Ergebnis des Finales' : 'Ergebnis der Runde';
+    }
+    const naechsteBtn = $('#btn-naechste-runde');
+    if (naechsteBtn) {
+      naechsteBtn.textContent = istLetzteRunde(runde) ? '🏆 Zur Siegerehrung ➔' : 'Nächste Runde ➔';
+    }
     const raster = $('#ergebnis-spiele-raster');
     if (!raster) return;
     raster.innerHTML = '';

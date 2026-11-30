@@ -117,6 +117,7 @@ function rundenendeSenden(t, leitungSchluessel) {
         runde: rundeFuerAnzeige(t, c),
         ergebnisse: runde.spiele.map((sp) => ({ id: sp.id, ergebnis: sp.ergebnis })),
         teilnehmer: teilnehmerListe(t),
+        siegerGrund: t.siegerGrund || null,
       };
       if (c.rolle === 'kind') {
         const tn = t.teilnehmer.get(c.teilnehmerId);
@@ -132,12 +133,7 @@ function rundenendeSenden(t, leitungSchluessel) {
           } else if (meinErg && meinErg.platz === 1) {
             ausgang = 'gewonnen';
           } else {
-            const istHalbfinale = runde.stufe === 'halbfinale' || (runde.spiele.length === 2 && !runde.spiele.some((s) => s.typ === 'platz3'));
-            if (istHalbfinale && t.einstellungen.platz3) {
-              ausgang = 'platz3';
-            } else {
-              ausgang = 'verloren';
-            }
+            ausgang = 'verloren';
           }
 
           payload.ich = {
@@ -149,6 +145,7 @@ function rundenendeSenden(t, leitungSchluessel) {
             zeit: meinErg ? meinErg.zeit : 0,
             punkte: (meinErg ? meinErg.punkte : 0) || tn.punkte || 0,
             turnierPlatz: tn.platz,
+            siegerGrund: (sp && sp.siegerGrund) || null,
           };
         }
       }
@@ -205,6 +202,7 @@ function rundeFuerAnzeige(t, conn) {
       teilnehmer,
       stand: sp.stand || {},
       ergebnis: sp.ergebnis || null,
+      siegerGrund: sp.siegerGrund || null,
       typ: sp.typ || null,
       gruppeNr: sp.gruppeNr || null,
       // Nur der Stand der Entscheidung, nie die Aufgabe (enthält die Lösung)
@@ -247,6 +245,7 @@ function zustandFuer(t, conn) {
     teilnehmer: teilnehmerListe(t),
     runde: rundeFuerAnzeige(t, conn),
     baum: t.baum,
+    siegerGrund: t.siegerGrund || null,
   };
 
   if (conn.rolle === 'kind') {
@@ -274,13 +273,15 @@ function zustandFuer(t, conn) {
         if (runde.stufe === 'liga') ausgang = 'liga';
         else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
         else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
-        else {
-          const istHalbfinale = runde.stufe === 'halbfinale' || (runde.spiele.length === 2 && !runde.spiele.some((s) => s.typ === 'platz3'));
-          if (istHalbfinale && t.einstellungen.platz3) ausgang = 'platz3';
-          else ausgang = 'verloren';
-        }
+        else ausgang = 'verloren';
         daten.ich.ausgang = ausgang;
         daten.ich.spielPlatz = meinErg ? meinErg.platz : null;
+        daten.ich.siegerGrund = sp.siegerGrund || null;
+        if (meinErg) {
+          daten.ich.richtig = meinErg.richtig;
+          daten.ich.falsch = meinErg.falsch;
+          daten.ich.zeit = meinErg.zeit;
+        }
       }
 
       if (t.phase === 'entscheidung' && sp && sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung) {
@@ -575,7 +576,7 @@ async function anfrage(req, res, url) {
           if (pool) {
             for (const c of pool) {
               if (t.phase === 'ende') {
-                sseSenden(c.res, 'ende', { teilnehmer: teilnehmerListe(t) });
+                sseSenden(c.res, 'ende', { teilnehmer: teilnehmerListe(t), siegerGrund: t.siegerGrund || null });
               } else {
                 sseSenden(c.res, 'vorschau', {
                   runde: rundeFuerAnzeige(t, c),
