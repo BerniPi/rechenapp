@@ -636,3 +636,48 @@ button {
   background: none;
   box-shadow: none;
 }
+
+/* Schullogo (nur im bgbb-Modus sichtbar) */
+.schul-logo,
+.schul-leiste {
+  display: none;
+}
+body.bgbb-modus .schul-logo {
+  display: block;
+  object-fit: contain;
+}
+.schul-logo-gross {
+  margin: 4px auto 0;
+  width: 68px;
+  height: 68px;
+}
+.schul-logo-anmeldung {
+  margin: 0 auto 12px;
+  width: 64px;
+  height: 64px;
+}
+.kopf-logo {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+}
+.schul-logo-kopf {
+  width: 44px;
+  height: 44px;
+}
+body.bgbb-modus .schul-leiste {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--leise);
+  font-size: 14px;
+  font-weight: 800;
+}
+.schul-leiste img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}

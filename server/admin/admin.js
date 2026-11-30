@@ -95,6 +95,7 @@
   };
   function modusAnwenden(m) {
     modus = m || 'codes';
+    document.body.classList.toggle('bgbb-modus', modus === 'bgbb');
     $$('.tabs button[data-modus]').forEach((b) => b.classList.toggle('versteckt', b.dataset.modus !== modus));
     $('#spalte-konto').textContent = { codes: 'Code-Notiz', piazzi: 'Konto', bgbb: 'Benutzername' }[modus];
     $('#spieler-leer').textContent = LEER[modus];
@@ -432,6 +433,10 @@
     await laden();
   }
   (async () => {
+    fetch('/api/ping', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j && j.anmeldung) document.body.classList.toggle('bgbb-modus', j.anmeldung === 'bgbb'); })
+      .catch(() => {});
     try {
       const ich = await api('GET', 'ich');
       modusAnwenden(ich.anmeldung);

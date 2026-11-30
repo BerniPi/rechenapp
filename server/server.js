@@ -39,7 +39,9 @@ const q = {
   spielerPerName: db.prepare('SELECT * FROM spieler WHERE benutzername = ? COLLATE NOCASE'),
   konten: db.prepare('SELECT benutzername, emoji FROM spieler WHERE benutzername IS NOT NULL AND pw_hash IS NOT NULL AND gesperrt = 0 ORDER BY benutzername COLLATE NOCASE'),
   spielerPerOid: db.prepare('SELECT * FROM spieler WHERE ms_oid = ?'),
+  spielerPerEmail: db.prepare('SELECT * FROM spieler WHERE email = ? COLLATE NOCASE LIMIT 1'),
   spielerEmail: db.prepare('UPDATE spieler SET email = ? WHERE id = ?'),
+  spielerOid: db.prepare('UPDATE spieler SET ms_oid = ? WHERE id = ?'),
   spielerAendern: db.prepare('UPDATE spieler SET name = ?, emoji = ? WHERE id = ?'),
   spielerPasswort: db.prepare('UPDATE spieler SET pw_hash = ? WHERE id = ?'),
   adresseErlaubt: db.prepare('SELECT 1 FROM erlaubte_adressen WHERE email = ? COLLATE NOCASE'),
@@ -175,44 +177,50 @@ async function anmelden(req, res) {
   H.json(res, 200, kontoDaten(s.id, geraetAnmelden(s.id)));
 }
 
-// ---------- BGBB: Microsoft-Schulkonto ----------
+// ---------- BGBB: Microsoft-Schulkonto über zentralen M365-Login ----------
 function ssoZurueck(res, hash) {
-  res.writeHead(302, { Location: `${E.ADRESSE}/#${hash}`, 'Cache-Control': 'no-store', ...H.SICHER });
+  res.writeHead(302, {
+    Location: `${E.ADRESSE}/#${hash}`,
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+    ...H.SICHER,
+  });
   res.end();
 }
 
-function ssoStart(req, res) {
-  if (!SSO.bereit()) return H.fehler(res, 503, 'Microsoft-Anmeldung ist nicht eingerichtet');
-  if (!H.erlaubt(`sso:${H.ip(req)}`, 200, 3600e3)) return H.fehler(res, 429, 'Zu viele Versuche – bitte später nochmal');
-  res.writeHead(302, { Location: SSO.startAdresse(), 'Cache-Control': 'no-store', ...H.SICHER });
-  res.end();
-}
-
-async function ssoRueckruf(req, res, url) {
-  if (!SSO.bereit()) return H.fehler(res, 503, 'Microsoft-Anmeldung ist nicht eingerichtet');
-  let a;
-  try {
-    a = await SSO.rueckruf(url);
-  } catch (err) {
-    return ssoZurueck(res, `sso-fehler=${encodeURIComponent(err.message)}`);
+function authMicrosoft(req, res) {
+  if (!SSO.bereit()) return ssoZurueck(res, `sso-fehler=${encodeURIComponent('Microsoft-Anmeldung ist nicht eingerichtet')}`);
+  if (!H.erlaubt(`sso:${H.ip(req)}`, 200, 3600e3)) {
+    return ssoZurueck(res, `sso-fehler=${encodeURIComponent('Zu viele Versuche – bitte später nochmal')}`);
   }
-  const email = H.email(a.email, E.DOMAIN);
+  const a = SSO.ausAnfrage(req);
+  if (!a.email && !a.preferredUsername) {
+    return ssoZurueck(res, `sso-fehler=${encodeURIComponent('Microsoft-Anmeldung nicht über den Proxy erreichbar')}`);
+  }
+  const email = H.email(a.email, E.DOMAIN) || H.email(a.preferredUsername, E.DOMAIN);
   if (!email) return ssoZurueck(res, `sso-fehler=${encodeURIComponent(`Bitte mit dem Konto @${E.DOMAIN} anmelden`)}`);
   const benutzer = H.benutzername(email.split('@')[0]);
   if (!benutzer) return ssoZurueck(res, `sso-fehler=${encodeURIComponent('Benutzername ungültig')}`);
+  // X-Auth-Request-User ist der sub der zentralen App-Registrierung (nicht die Entra-oid)
+  const sub = a.userId ? a.userId.slice(0, 200) : null;
   let fehler = null;
   let id = null;
   transaktion(() => {
-    const s = q.spielerPerOid.get(a.oid);
+    let s = (sub ? q.spielerPerOid.get(sub) : null) || q.spielerPerEmail.get(email);
+    if (!s) {
+      const nachName = q.spielerPerName.get(benutzer);
+      if (nachName && !nachName.pw_hash) s = nachName;
+    }
     if (s) {
       if (s.gesperrt) { fehler = 'Dieses Konto ist gesperrt'; return; }
       id = s.id;
       if (s.email !== email) q.spielerEmail.run(email, s.id);
+      if (sub && s.ms_oid !== sub) q.spielerOid.run(sub, s.id);
       return;
     }
     if (q.spielerPerName.get(benutzer)) { fehler = `„${benutzer}" ist schon vergeben – bitte beim Admin melden`; return; }
     const k = q.klasseVon.get(benutzer);
-    id = spielerAnlegen({ name: benutzer, emoji: H.EMOJIS[0], gruppeId: k ? k.gruppe_id : null, benutzername: benutzer, email, oid: a.oid });
+    id = spielerAnlegen({ name: benutzer, emoji: H.EMOJIS[0], gruppeId: k ? k.gruppe_id : null, benutzername: benutzer, email, oid: sub });
   });
   if (fehler) return ssoZurueck(res, `sso-fehler=${encodeURIComponent(fehler)}`);
   ssoZurueck(res, `sso=${SSO.uebergabe(id)}`);
@@ -391,13 +399,20 @@ async function api(req, res, url) {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const r = `${req.method} ${url.pathname}`;
   // „anmeldung" sagt der App, welche Anmeldung sie zeigen soll
-  if (r === 'GET /api/ping') return H.json(res, 200, { ok: true, anmeldung: E.ANMELDUNG, domain: E.DOMAIN || null });
+  if (r === 'GET /api/ping') {
+    const info = { ok: true, anmeldung: E.ANMELDUNG, domain: E.DOMAIN || null };
+    if (E.ANMELDUNG === 'bgbb') info.ssoAbmelden = SSO.abmeldeAdresse();
+    return H.json(res, 200, info);
+  }
   if (E.ANMELDUNG === 'codes' && r === 'POST /api/einloesen') return einloesen(req, res);
   if (E.ANMELDUNG === 'piazzi' && r === 'POST /api/konto') return kontoAnlegen(req, res);
   if (E.ANMELDUNG === 'piazzi' && r === 'POST /api/anmelden') return anmelden(req, res);
   if (E.ANMELDUNG === 'piazzi' && r === 'GET /api/konten') return kontenListe(req, res);
-  if (E.ANMELDUNG === 'bgbb' && r === 'GET /api/sso/start') return ssoStart(req, res);
-  if (E.ANMELDUNG === 'bgbb' && r === 'GET /api/sso/rueckruf') return ssoRueckruf(req, res, url);
+  // Abwärtskompatibilität für ältere gecachte PWAs: direkt auf /auth/microsoft weiterleiten
+  if (E.ANMELDUNG === 'bgbb' && r === 'GET /api/sso/start') {
+    res.writeHead(302, { Location: `${E.ADRESSE}/auth/microsoft`, 'Cache-Control': 'no-store', ...H.SICHER });
+    return res.end();
+  }
   if (E.ANMELDUNG === 'bgbb' && r === 'POST /api/sso/einloesen') return ssoEinloesen(req, res);
   if (r === 'POST /api/sync') return sync(req, res);
   if (r === 'GET /api/liste') return liste(req, res, url);
@@ -438,6 +453,9 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/turnier')) return await turnierRouten.anfrage(req, res, url);
     if (p.startsWith('/api/tdot')) return await tdotRouten.anfrage(req, res, url);
     if (p.startsWith('/api/')) return await api(req, res, url);
+    if (E.ANMELDUNG === 'bgbb' && req.method === 'GET' && (p === '/auth/microsoft' || p === '/auth/microsoft/')) {
+      return authMicrosoft(req, res);
+    }
     if (p === '/admin' || p.startsWith('/admin/')) return await admin.anfrage(req, res, url, datei);
     if (p === '/turnier/') {
       res.writeHead(301, { Location: '/turnier' + (url.search || '') });
@@ -463,5 +481,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Rechenheld-Server auf Port ${PORT}, Anmeldung „${E.ANMELDUNG}"${APP ? ` (App aus ${APP})` : ''}${process.env.ADMIN_PASSWORT ? '' : ' – ADMIN_PASSWORT fehlt, /admin ist aus'}`);
-  if (E.ANMELDUNG === 'bgbb' && !SSO.bereit()) console.log('MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET oder OEFFENTLICHE_ADRESSE fehlt – Microsoft-Anmeldung ist aus');
+  if (E.ANMELDUNG === 'bgbb' && !SSO.bereit()) console.log('M365_LOGIN_URL fehlt – Microsoft-Anmeldung ist aus');
 });

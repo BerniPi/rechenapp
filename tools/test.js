@@ -837,10 +837,10 @@ pruefe('B6: Kampflos-Sieg bei verlassenen/ausgeschiedenen Teilnehmern in KO', ()
   assert.strictEqual(erg[1].nichtAngetreten, true);
 });
 
-pruefe('B6: KO-Turnier mit 5 Kindern durchspielen (Freilose, Halbfinale, Finale, Platz 3)', () => {
+pruefe('B6: KO-Turnier mit 5 Kindern durchspielen (Freilose, Halbfinale, Finale ohne Platz 3)', () => {
   const { code, leitung, turnier: t } = Turnier.anlegen({
     titel: 'KO-5-Test',
-    einstellungen: { format: 'ko', anzahl: 5, platz3: true },
+    einstellungen: { format: 'ko', anzahl: 5 },
   });
   const kinder = Array.from({ length: 5 }, (_, i) =>
     Turnier.beitreten(code, { name: `Kind_${i + 1}`, emoji: H.EMOJIS[i] })
@@ -873,15 +873,10 @@ pruefe('B6: KO-Turnier mit 5 Kindern durchspielen (Freilose, Halbfinale, Finale,
   }
 
   assert.strictEqual(t.phase, 'ende');
-  kinder.forEach((k) => {
-    const tn = t.teilnehmer.get(k.id);
-    assert(tn.platz !== null, `Kind ${tn.name} muss am Ende einen Platz haben`);
-  });
-  const p1 = kinder.find((k) => t.teilnehmer.get(k.id).platz === 1);
-  const p2 = kinder.find((k) => t.teilnehmer.get(k.id).platz === 2);
-  const p3 = kinder.find((k) => t.teilnehmer.get(k.id).platz === 3);
-  const p4 = kinder.find((k) => t.teilnehmer.get(k.id).platz === 4);
-  assert(p1 && p2 && p3 && p4, 'Plätze 1 bis 4 müssen vergeben sein');
+  const finaleRunde = t.runden[t.runden.length - 1];
+  assert.strictEqual(finaleRunde.spiele.length, 1, 'Finale darf nur 1 Spiel haben (kein Spiel um Platz 3)');
+  const plaetze = kinder.map((k) => t.teilnehmer.get(k.id).platz).sort((a, b) => a - b);
+  assert.deepStrictEqual(plaetze, [1, 2, 3, 4, 5], 'Plätze 1 bis 5 müssen eindeutig vergeben sein');
 });
 
 pruefe('B6: Sprint mit 4 Kindern bis ende', () => {
@@ -978,6 +973,298 @@ pruefe('Turnier: Challenge-Mode Standard false und aktivierbar', () => {
     einstellungen: { challengeMode: true, format: 'sprint' },
   });
   assert.strictEqual(tCh.einstellungen.challengeMode, true);
+});
+
+pruefe('Turnier: neuMischen nur vor Runde 1 erlaubt (KO und Gruppen-KO)', () => {
+  for (const format of ['ko', 'gruppen_ko']) {
+    const { code, leitung, turnier: t } = Turnier.anlegen({
+      titel: `Mischen-${format}`,
+      einstellungen: { format, gruppenGroesse: 3, gruppenRunden: 2, anzahl: 5 },
+    });
+    const kinder = Array.from({ length: 6 }, (_, i) =>
+      Turnier.beitreten(code, { name: `MKind_${i + 1}`, emoji: H.EMOJIS[i] })
+    );
+
+    Turnier.starten(t, leitung);
+    assert.strictEqual(t.aktuelleRundeNr, 1);
+    Turnier.neuMischen(t, leitung);
+    assert.strictEqual(t.aktuelleRundeNr, 1);
+
+    Turnier.rundeStarten(t, leitung, 1000);
+    Turnier.rundeAktivieren(t, 4000);
+    const runde1 = t.runden[0];
+    runde1.spiele.forEach((sp) => {
+      sp.teilnehmer.forEach((tnId, tIdx) => {
+        const tn = kinder.find((k) => k.id === tnId);
+        sp.aufgaben.forEach((aufg, aIdx) => {
+          const wert = (aIdx === 0 && tIdx === 1) ? 9999 : aufg.loesung;
+          antwortenUndSenden(t, tn.schluessel, { spiel: sp.id, index: aIdx, wert }, 4100 + tIdx * 100 + aIdx * 10);
+        });
+      });
+    });
+    assert.strictEqual(t.phase, 'auswertung');
+    Turnier.naechste(t, leitung);
+    assert.strictEqual(t.phase, 'vorschau');
+    assert.strictEqual(t.aktuelleRundeNr, 2);
+    assert.throws(
+      () => Turnier.neuMischen(t, leitung),
+      (err) => err.status === 409 && /nur vor der ersten Runde/.test(err.message),
+    );
+  }
+});
+
+pruefe('Turnier: KO mit 8 Kindern reiht Ausgeschiedene nach Richtigen der letzten Runde (kein Platz 3, kein ex aequo)', () => {
+  const { code, leitung, turnier: t } = Turnier.anlegen({
+    titel: 'KO-8-Ranking',
+    einstellungen: { format: 'ko', anzahl: 5 },
+  });
+  const kinder = Array.from({ length: 8 }, (_, i) =>
+    Turnier.beitreten(code, { name: `Acht_${i + 1}`, emoji: H.EMOJIS[i] })
+  );
+  Turnier.starten(t, leitung);
+
+  // Viertelfinale (4 Duelle): Verlierer erhalten gezielt 4, 3, 2, 1 richtige Aufgaben
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  const vf = t.runden[0];
+  const vfVerlierer = [];
+  vf.spiele.forEach((sp, sIdx) => {
+    const gewinnerId = sp.teilnehmer[0];
+    const verliererId = sp.teilnehmer[1];
+    vfVerlierer.push({ id: verliererId, richtig: 4 - sIdx });
+    const gTn = kinder.find((k) => k.id === gewinnerId);
+    const vTn = kinder.find((k) => k.id === verliererId);
+    sp.aufgaben.forEach((aufg, aIdx) => {
+      antwortenUndSenden(t, gTn.schluessel, { spiel: sp.id, index: aIdx, wert: aufg.loesung }, 4100 + aIdx * 10);
+      const wertV = aIdx < (4 - sIdx) ? aufg.loesung : 9999;
+      antwortenUndSenden(t, vTn.schluessel, { spiel: sp.id, index: aIdx, wert: wertV }, 4150 + aIdx * 10);
+    });
+  });
+  assert.strictEqual(t.phase, 'auswertung');
+  Turnier.naechste(t, leitung);
+
+  // Halbfinale (2 Duelle): Verlierer erhalten 4 bzw. 2 richtige Aufgaben
+  assert.strictEqual(t.runden[1].stufe, 'halbfinale');
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  const hf = t.runden[1];
+  const hfVerlierer = [];
+  hf.spiele.forEach((sp, sIdx) => {
+    const gewinnerId = sp.teilnehmer[0];
+    const verliererId = sp.teilnehmer[1];
+    const sollRichtig = sIdx === 0 ? 4 : 2;
+    hfVerlierer.push({ id: verliererId, richtig: sollRichtig });
+    const gTn = kinder.find((k) => k.id === gewinnerId);
+    const vTn = kinder.find((k) => k.id === verliererId);
+    sp.aufgaben.forEach((aufg, aIdx) => {
+      antwortenUndSenden(t, gTn.schluessel, { spiel: sp.id, index: aIdx, wert: aufg.loesung }, 4100 + aIdx * 10);
+      const wertV = aIdx < sollRichtig ? aufg.loesung : 9999;
+      antwortenUndSenden(t, vTn.schluessel, { spiel: sp.id, index: aIdx, wert: wertV }, 4150 + aIdx * 10);
+    });
+  });
+  assert.strictEqual(t.phase, 'auswertung');
+  Turnier.naechste(t, leitung);
+
+  // Finale: nur 1 Spiel (kein Spiel um Platz 3!)
+  const finale = t.runden[2];
+  assert.strictEqual(finale.stufe, 'finale');
+  assert.strictEqual(finale.spiele.length, 1, 'Kein Spiel um Platz 3 im Finale');
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  const fSp = finale.spiele[0];
+  fSp.teilnehmer.forEach((tnId, tIdx) => {
+    const tn = kinder.find((k) => k.id === tnId);
+    fSp.aufgaben.forEach((aufg, aIdx) => {
+      const wert = (tIdx === 1 && aIdx === 0) ? 9999 : aufg.loesung;
+      antwortenUndSenden(t, tn.schluessel, { spiel: fSp.id, index: aIdx, wert }, 4100 + tIdx * 50 + aIdx * 10);
+    });
+  });
+  Turnier.naechste(t, leitung);
+  assert.strictEqual(t.phase, 'ende');
+
+  // Halbfinal-Verlierer: 4 Richtige -> Platz 3, 2 Richtige -> Platz 4
+  assert.strictEqual(t.teilnehmer.get(hfVerlierer[0].id).platz, 3);
+  assert.strictEqual(t.teilnehmer.get(hfVerlierer[1].id).platz, 4);
+
+  // Viertelfinal-Verlierer: 4, 3, 2, 1 Richtige -> Plätze 5, 6, 7, 8
+  assert.strictEqual(t.teilnehmer.get(vfVerlierer[0].id).platz, 5);
+  assert.strictEqual(t.teilnehmer.get(vfVerlierer[1].id).platz, 6);
+  assert.strictEqual(t.teilnehmer.get(vfVerlierer[2].id).platz, 7);
+  assert.strictEqual(t.teilnehmer.get(vfVerlierer[3].id).platz, 8);
+});
+
+pruefe('Turnier: Gruppen-KO reiht auch in der Gruppenphase Ausgeschiedene nach richtiger Anzahl der letzten Runde', () => {
+  const { code, leitung, turnier: t } = Turnier.anlegen({
+    titel: 'Gruppen-Aus-Ranking',
+    einstellungen: { format: 'gruppen_ko', gruppenGroesse: 4, gruppenRunden: 2, weiterProGruppe: 2, anzahl: 5 },
+  });
+  const kinder = Array.from({ length: 8 }, (_, i) =>
+    Turnier.beitreten(code, { name: `GrKind_${i + 1}`, emoji: H.EMOJIS[i] })
+  );
+  Turnier.starten(t, leitung);
+
+  // Runde 1: Alle gleich (5 Richtige), damit Runde 2 entscheidet
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  t.runden[0].spiele.forEach((sp) => {
+    sp.teilnehmer.forEach((tnId, tIdx) => {
+      const tn = kinder.find((k) => k.id === tnId);
+      sp.aufgaben.forEach((aufg, aIdx) => {
+        antwortenUndSenden(t, tn.schluessel, { spiel: sp.id, index: aIdx, wert: aufg.loesung }, 4100 + tIdx * 100 + aIdx * 10);
+      });
+    });
+  });
+  Turnier.naechste(t, leitung);
+
+  // Runde 2: Top 2 je Gruppe bekommen 5 Richtige, die anderen 4 Ausgeschiedenen 4, 3, 2, 1 Richtige
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  const r2Ziele = new Map();
+  let zielAus = 4;
+  t.runden[1].spiele.forEach((sp) => {
+    sp.teilnehmer.forEach((tnId, tIdx) => {
+      const soll = tIdx < 2 ? 5 : zielAus--;
+      r2Ziele.set(tnId, soll);
+      const tn = kinder.find((k) => k.id === tnId);
+      sp.aufgaben.forEach((aufg, aIdx) => {
+        const wert = aIdx < soll ? aufg.loesung : 9999;
+        antwortenUndSenden(t, tn.schluessel, { spiel: sp.id, index: aIdx, wert }, 4100 + tIdx * 20 + aIdx * 10);
+      });
+    });
+  });
+  Turnier.naechste(t, leitung);
+
+  // 4 Aufsteiger spielen Halbfinale und Finale
+  assert.strictEqual(t.runden[2].stufe, 'halbfinale');
+  let sicherheit = 0;
+  while (t.phase !== 'ende' && sicherheit < 5) {
+    sicherheit++;
+    Turnier.rundeStarten(t, leitung, 1000);
+    Turnier.rundeAktivieren(t, 4000);
+    const runde = t.runden[t.aktuelleRundeNr - 1];
+    runde.spiele.forEach((sp) => {
+      if (sp.freilos || sp.kampflos) return;
+      sp.teilnehmer.forEach((tnId, tIdx) => {
+        const tn = kinder.find((k) => k.id === tnId);
+        sp.aufgaben.forEach((aufg, aIdx) => {
+          const wert = (tIdx === 1 && aIdx === 0) ? 9999 : aufg.loesung;
+          antwortenUndSenden(t, tn.schluessel, { spiel: sp.id, index: aIdx, wert }, 4100 + tIdx * 50 + aIdx * 10);
+        });
+      });
+    });
+    if (t.phase === 'auswertung') {
+      Turnier.naechste(t, leitung);
+    }
+  }
+  assert.strictEqual(t.phase, 'ende');
+
+  const plaetze = kinder.map((k) => t.teilnehmer.get(k.id).platz).sort((a, b) => a - b);
+  assert.deepStrictEqual(plaetze, [1, 2, 3, 4, 5, 6, 7, 8], 'Alle 8 Kinder müssen eindeutige ganze Plätze 1..8 haben');
+  const ausgeschiedene = kinder
+    .map((k) => t.teilnehmer.get(k.id))
+    .filter((tn) => tn.platz >= 5)
+    .sort((a, b) => a.platz - b.platz);
+  assert.strictEqual(ausgeschiedene.length, 4);
+  for (let i = 1; i < ausgeschiedene.length; i++) {
+    assert(r2Ziele.get(ausgeschiedene[i - 1].id) > r2Ziele.get(ausgeschiedene[i].id), 'Ausgeschiedene müssen streng nach richtiger Anzahl der letzten Runde sortiert sein');
+  }
+});
+
+pruefe('Turnier: siegerGrundErmitteln erklärt jeden Gleichstand und schweigt bei klarem Sieg', () => {
+  // 1. Klarer Sieg (mehr Richtige) -> null
+  const spKlar = {
+    teilnehmer: ['k1', 'k2'],
+    start: 1000,
+    stand: {
+      k1: { index: 10, richtig: 10, falsch: 0, fertigUm: 12000, letzterPunktUm: 12000 },
+      k2: { index: 10, richtig: 9, falsch: 1, fertigUm: 10000, letzterPunktUm: 9500 },
+    },
+  };
+  const ergKlar = Turnier.wertungSpiel(spKlar, 'aufgaben', { strafe: 5 }, 1000, 30000);
+  assert.strictEqual(Turnier.siegerGrundErmitteln(spKlar, ergKlar, 'aufgaben', { strafe: 5 }), null);
+
+  // 2. Aufgaben: Gleichstand bei Richtigen -> schneller
+  const spZeit = {
+    teilnehmer: ['k1', 'k2'],
+    start: 1000,
+    stand: {
+      k1: { index: 10, richtig: 10, falsch: 0, fertigUm: 16000, letzterPunktUm: 16000 },
+      k2: { index: 10, richtig: 10, falsch: 0, fertigUm: 11500, letzterPunktUm: 11500 },
+    },
+  };
+  const ergZeit = Turnier.wertungSpiel(spZeit, 'aufgaben', { strafe: 5 }, 1000, 30000);
+  const gZeit = Turnier.siegerGrundErmitteln(spZeit, ergZeit, 'aufgaben', { strafe: 5 });
+  assert.strictEqual(gZeit.art, 'zeit');
+  assert(/schneller/.test(gZeit.text));
+
+  // 3. Aufgaben: Gleichstand -> weniger Fehler (inkl. Strafzeit)
+  const spStrafe = {
+    teilnehmer: ['k1', 'k2'],
+    start: 1000,
+    stand: {
+      k1: { index: 10, richtig: 9, falsch: 1, fertigUm: 13000, letzterPunktUm: 12000 }, // 12s + 5s = 17s
+      k2: { index: 10, richtig: 9, falsch: 0, fertigUm: 15000, letzterPunktUm: 15000 }, // 14s + 0s = 14s
+    },
+  };
+  const ergStrafe = Turnier.wertungSpiel(spStrafe, 'aufgaben', { strafe: 5 }, 1000, 30000);
+  const gStrafe = Turnier.siegerGrundErmitteln(spStrafe, ergStrafe, 'aufgaben', { strafe: 5 });
+  assert.strictEqual(gStrafe.art, 'strafzeit');
+  assert(/weniger Fehler/.test(gStrafe.text));
+
+  // 4. Zeit-Modus: gleiche Punktzahl -> weniger Fehler (und nicht geteilter Platz 1!)
+  const spZeitFehler = {
+    teilnehmer: ['z1', 'z2'],
+    start: 1000,
+    stand: {
+      z1: { index: 15, richtig: 12, falsch: 3, fertigUm: null, letzterPunktUm: 20000 },
+      z2: { index: 13, richtig: 12, falsch: 1, fertigUm: null, letzterPunktUm: 21000 },
+    },
+  };
+  const ergZF = Turnier.wertungSpiel(spZeitFehler, 'zeit');
+  assert.strictEqual(ergZF[0].id, 'z2');
+  assert.deepStrictEqual(ergZF.map((e) => e.platz), [1, 2]);
+  const gZF = Turnier.siegerGrundErmitteln(spZeitFehler, ergZF, 'zeit');
+  assert.strictEqual(gZF.art, 'fehler');
+  assert(/weniger Fehler/.test(gZF.text));
+
+  // 5. Zeit-Modus: gleiche Punkte und gleiche Fehler -> früherer letzter Punkt
+  const spLetzter = {
+    teilnehmer: ['z1', 'z2'],
+    start: 1000,
+    stand: {
+      z1: { index: 12, richtig: 12, falsch: 0, fertigUm: null, letzterPunktUm: 25000 },
+      z2: { index: 12, richtig: 12, falsch: 0, fertigUm: null, letzterPunktUm: 21000 },
+    },
+  };
+  const ergLetzter = Turnier.wertungSpiel(spLetzter, 'zeit');
+  const gLetzter = Turnier.siegerGrundErmitteln(spLetzter, ergLetzter, 'zeit', {}, 1000);
+  assert.strictEqual(gLetzter.art, 'letzter_punkt');
+  assert(/früher gelöst/.test(gLetzter.text));
+
+  // 6. Zeit-Modus: gleiche Punktzahl nach Fehlerabzug (13 mit 4 Fehlern vs. 12 mit 0 Fehlern -> beide 12 Pkt.)
+  const spAbzug = {
+    teilnehmer: ['z1', 'z2'],
+    start: 1000,
+    stand: {
+      z1: { index: 17, richtig: 13, falsch: 4, fertigUm: null, letzterPunktUm: 20000 },
+      z2: { index: 12, richtig: 12, falsch: 0, fertigUm: null, letzterPunktUm: 25000 },
+    },
+  };
+  const ergAbzug = Turnier.wertungSpiel(spAbzug, 'zeit');
+  assert.strictEqual(ergAbzug[0].id, 'z2');
+  const gAbzug = Turnier.siegerGrundErmitteln(spAbzug, ergAbzug, 'zeit');
+  assert.strictEqual(gAbzug.art, 'fehler');
+  assert(/Fehlerabzug/.test(gAbzug.text));
+
+  // 7. Entscheidungsaufgabe (Zusatzaufgabe + Timeout-Los) -> SSE übermittelt siegerGrund
+  const { code, t, k1, k2, spiel, ereignisse } = entscheidungsDuell('Grund-SSE');
+  Turnier.antworten(t, k2.schluessel, { spiel: spiel.id, wert: spiel.entscheidung.aufgabe.loesung }, 12000);
+  TurnierRouten.rundenendeSenden(t);
+  const endeLeitung = ereignisse('leitung').find((e) => e.ev === 'rundenende');
+  const endeKind = ereignisse(k1.id).find((e) => e.ev === 'rundenende');
+  assert.strictEqual(endeLeitung.daten.runde.spiele[0].siegerGrund.art, 'zusatzaufgabe');
+  assert.strictEqual(endeKind.daten.ich.siegerGrund.art, 'zusatzaufgabe');
+  TurnierRouten.verbindungen.delete(code);
 });
 
 // ---- Tag der offenen Tür (server/tdot.js) ----
@@ -1190,6 +1477,49 @@ pruefe('Tdot: Pause, Berechtigung, Löschen und Station beenden', () => {
   pruefe('Passwort-Hash', () => assert(/^scrypt\$[\w-]+\$[\w-]+$/.test(h) && !h.includes('geheim123')));
   const [ja, nein, leer] = await Promise.all([H.pwPruefen('geheim123', h), H.pwPruefen('geheim124', h), H.pwPruefen('x', null)]);
   pruefe('Passwort prüfen', () => { assert(ja); assert(!nein); assert(!leer); });
+
+  const SSO = require('../server/sso.js');
+  pruefe('SSO: bereit, Abmelde-Adresse und Header-Auswertung', () => {
+    assert(SSO.bereit({ url: 'https://login.bgblumenstrasse.at', devEmail: '' }));
+    assert(SSO.bereit({ url: '', devEmail: 'dev@bgblumenstrasse.at' }));
+    assert(!SSO.bereit({ url: '', devEmail: '' }));
+    assert.strictEqual(SSO.abmeldeAdresse({ url: 'https://login.bgblumenstrasse.at', devEmail: '' }), 'https://login.bgblumenstrasse.at/oauth2/sign_out');
+    assert.strictEqual(SSO.abmeldeAdresse({ url: '', devEmail: 'dev@bgblumenstrasse.at' }), null);
+
+    const a1 = SSO.ausAnfrage({
+      headers: {
+        'x-auth-request-email': '  Max.Muster@bgblumenstrasse.at  ',
+        'x-auth-request-preferred-username': 'alt@bgblumenstrasse.at',
+        'x-auth-request-user': 'sub-123',
+      },
+    }, { url: 'https://login.bgblumenstrasse.at', devEmail: '' });
+    assert.deepStrictEqual(a1, {
+      email: 'Max.Muster@bgblumenstrasse.at',
+      preferredUsername: 'alt@bgblumenstrasse.at',
+      userId: 'sub-123',
+    });
+
+    const a2 = SSO.ausAnfrage({
+      headers: { 'x-auth-request-preferred-username': 'lena.berg@bgblumenstrasse.at' },
+    }, { url: 'https://login.bgblumenstrasse.at', devEmail: '' });
+    assert.strictEqual(a2.email, '');
+    assert.strictEqual(a2.preferredUsername, 'lena.berg@bgblumenstrasse.at');
+
+    const aDev = SSO.ausAnfrage({ headers: { 'x-auth-request-email': 'fremd@example.com' } }, { url: '', devEmail: 'test@bgblumenstrasse.at' });
+    assert.deepStrictEqual(aDev, {
+      email: 'test@bgblumenstrasse.at',
+      preferredUsername: 'test@bgblumenstrasse.at',
+      userId: 'dev:test@bgblumenstrasse.at',
+    });
+  });
+
+  pruefe('SSO: Übergabe-Token gilt genau einmal', () => {
+    const t = SSO.uebergabe('spieler-42');
+    assert(typeof t === 'string' && t.length >= 20);
+    assert.strictEqual(SSO.einloesen(t), 'spieler-42');
+    assert.strictEqual(SSO.einloesen(t), null);
+    assert.strictEqual(SSO.einloesen('unbekannt'), null);
+  });
 
   console.log(fehler ? `\n${fehler} Fehler` : '\nAlles ok');
   process.exit(fehler ? 1 : 0);

@@ -89,13 +89,20 @@ Bei `piazzi` und `bgbb` ist ein Konto auf **mehreren Geräten** gleichzeitig anm
 
 **BGBB (Microsoft-SSO)**
 
-Einmalig im Microsoft Entra Admin Center der Schule (*Identität → Anwendungen → App-Registrierungen → Neue Registrierung*):
-1. Name z. B. „Rechenheld", *Unterstützte Kontotypen*: **Nur Konten in diesem Organisationsverzeichnis**.
-2. *Umleitungs-URI*: Plattform **Web**, `https://<OEFFENTLICHE_ADRESSE>/api/sso/rueckruf`.
-3. Unter *Zertifikate & Geheimnisse* einen geheimen Clientschlüssel anlegen (Ablaufdatum notieren und rechtzeitig erneuern).
-4. In die Env-Datei: `MS_TENANT_ID` (Verzeichnis-ID), `MS_CLIENT_ID` (Anwendungs-ID), `MS_CLIENT_SECRET` (Wert des Schlüssels), `OEFFENTLICHE_ADRESSE`.
+Die Anmeldung läuft über den zentralen Dienst **M365-Login** (`oauth2-proxy` unter `https://login.bgblumenstrasse.at`) und Caddy `forward_auth` auf `/auth/microsoft` – eigene Entra-Zugangsdaten braucht Rechenheld nicht:
 
-Angemeldet wird mit `openid profile email`; Berechtigungen, die ein Admin genehmigen muss, braucht es nicht. Geprüft werden Tenant, Anwendung und die Domain `@bgblumenstrasse.at`.
+1. In der `Caddyfile` des Servers den Baustein `m365_login` vor `reverse_proxy` einbinden:
+   ```caddy
+   rechnen.bgblumenstrasse.at {
+       import m365_login 127.0.0.1:8082
+       reverse_proxy 127.0.0.1:8082
+   }
+   ```
+2. Danach Caddy neu laden (`docker exec caddy caddy reload --config /etc/caddy/Caddyfile`).
+3. In der Env-Datei genügt `ANMELDUNG=bgbb` (Standard für `M365_LOGIN_URL` ist `https://login.bgblumenstrasse.at`, für `MAIL_DOMAIN` ist `bgblumenstrasse.at`). Beim Abmelden leitet die App automatisch an den zentralen Login (`oauth2/sign_out`) weiter.
+4. Im `bgbb`-Modus zeigt die App automatisch das Schullogo (`icons/bgbb-logo.png`).
+
+Geprüft werden die Proxy-Header (`X-Auth-Request-Email` bzw. `X-Auth-Request-Preferred-Username`) und die Domain `@bgblumenstrasse.at`. Lokal ohne Caddy kann außerhalb von `production` mit `DEV_M365_EMAIL` getestet werden.
 
 Klassen: Admin → „Klassen-Import" → CSV hochladen, z. B.
 

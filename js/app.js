@@ -1065,6 +1065,8 @@
   const KONTEN = 'rechenheld-konten';
   let konten = null;
   try { konten = localStorage.getItem(KONTEN); } catch (err) { konten = null; }
+  let ssoAbmeldenUrl = null;
+  const bgbbModusAnwenden = () => document.body.classList.toggle('bgbb-modus', konten === 'bgbb');
   let imAnmelden = false;  // die Online-Box steht gerade auf dem Anmelde-Bildschirm statt im Eltern-Bereich
   const onlineBox = () => $(imAnmelden ? '#anmeldung-box' : '#online-box');
   const verbunden = () => !!(d && d.online && d.online.status === 'ok');
@@ -1189,9 +1191,19 @@
           ? 'Auf diesem Gerät abmelden? Sterne und Rekorde bleiben im Konto – anmelden geht jederzeit wieder.'
           : 'Online-Verbindung trennen? Zum Wiederverbinden braucht es einen neuen Code.';
         if (!confirm(frage)) return;
+        const warBgbb = o.art === 'bgbb';
+        const server = o.server || '';
         if (konto && Online.wartet(d)) await Online.senden(Speicher.benutzer.aktiv);
         await Online.abmelden(d);
         Speicher.speichern();
+        if (warBgbb) {
+          let abmelden = ssoAbmeldenUrl;
+          try { abmelden = (await Online.info(server)).ssoAbmelden || abmelden; } catch (err) { /* dann gemerkte Adresse */ }
+          if (abmelden) {
+            location.href = `${abmelden}?rd=${encodeURIComponent(location.origin + location.pathname)}`;
+            return;
+          }
+        }
         onlineZeigen();
       });
       box.appendChild(meldung);
@@ -1212,6 +1224,7 @@
         box.appendChild(meldung);
         return;
       }
+      if (info.ssoAbmelden) ssoAbmeldenUrl = info.ssoAbmelden;
 
       if (info.anmeldung === 'piazzi') {
         box.appendChild(neu('p', `Mit einem Konto spielt ${u.name} bei der Bestenliste mit. Sterne und Rekorde gibt es dann auf jedem Gerät, auf dem das Konto angemeldet ist. Online sichtbar sind nur Benutzername und Bild – nie ein Foto.`, 'hinweis'));
@@ -1403,14 +1416,16 @@
   // Fragt den eigenen Server, ob er Konten anbietet
   function kontenPruefen() {
     Online.info('').then((info) => {
+      ssoAbmeldenUrl = info.ssoAbmelden || null;
       const neu = info.anmeldung === 'codes' ? null : info.anmeldung;
       if (neu === konten) return;
       konten = neu;
+      bgbbModusAnwenden();
       try { if (konten) localStorage.setItem(KONTEN, konten); else localStorage.removeItem(KONTEN); } catch (err) { /* egal */ }
       if (d) kontoTagZeigen();
       // Piazzi: bestehende Konten in „Wer rechnet?" zeigen
       const aktiv = $('.screen.aktiv').id;
-      if (aktiv === 'benutzer' || (aktiv === 'neu' && !Speicher.benutzer.liste.length)) benutzerZeigen();
+      if (!tdotCode && (aktiv === 'benutzer' || (aktiv === 'neu' && !Speicher.benutzer.liste.length))) benutzerZeigen();
     }, () => { /* kein eigener Server oder offline: beim Gemerkten bleiben */ });
   }
 
@@ -1844,8 +1859,10 @@
   });
 
   // ---------- Los ----------
+  bgbbModusAnwenden();
   if (tdotCode) {
     tdotStarten(tdotCode);
+    kontenPruefen();
   } else {
     benutzerZeigen();
     ssoRueckkehr();

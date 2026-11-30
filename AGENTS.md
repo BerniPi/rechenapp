@@ -20,7 +20,8 @@ Rechentrainer für die Volksschule als PWA. Kinder rechnen (tippen oder sprechen
 | `css/style.css` | gesamtes Styling |
 | `js/` | App-Logik (siehe Frontend) |
 | `js/spiele/` | Minispiele + Register `spiele.js` |
-| `sw.js` | Service Worker (Offline-Cache) |
+| `sw.js` | Service Worker (Offline-Cache, ohne `/api/`, `/auth/`, `/admin`, `/turnier`, `/offene-tuer`) |
+| `icons/` | App-Icons + `bgbb-logo.png` (Schullogo, nur im `bgbb`-Modus sichtbar) |
 | `server/` | Server, Admin-Seite (`server/admin/`), Docker |
 | `audio/jonas/` | ~310 MP3-Wortschnipsel der Ersatz-Stimme |
 | `models/` | Vosk-Sprachmodell Deutsch (tar.gz) |
@@ -42,7 +43,7 @@ Rechentrainer für die Volksschule als PWA. Kinder rechnen (tippen oder sprechen
 | Icons | `node tools/icon.js` |
 | Stimme neu | `python tools/stimme.py` (Azure mit `AZURE_SPEECH_KEY`/`_REGION`, sonst edge-tts) |
 
-`tools/test.js` prüft: Aufgaben-Generator je Rechenart/Zahlenraum/Negativ (Grenzen, keine Reste, eindeutige Lücken, Klammern/Vorlesesatz), Rekord-Schlüssel und Umstellung alter Schlüssel (auch `Speicher.uebungenUmstellen`, dafür exportiert `speicher.js` für Node), Zahlwort-Parser (inkl. „minus“ und bis 1000), Vosk-Grammatik (`VoskErkennung.WOERTER`), Jonas-Schnipsel vollständig, Level-Generatoren Schrauben/Unblock, Server-Helfer (`hilfe.js`: Benutzername, Mail, Klassen-CSV, Rekord-Schlüssel, Passwort-Hash), Turnier-Logik (`turnier.js`: Gruppen, K.-o.-Baum, Wertung, Zustandsautomat, Aufgabenfilter, Durchspielen), Tag-der-offenen-Tür-Logik (`tdot.js`: Stationen, Wertung, Bestwert, Pause/Löschen). Kein Test für HTTP-Routen oder UI.
+`tools/test.js` prüft: Aufgaben-Generator je Rechenart/Zahlenraum/Negativ (Grenzen, keine Reste, eindeutige Lücken, Klammern/Vorlesesatz), Rekord-Schlüssel und Umstellung alter Schlüssel (auch `Speicher.uebungenUmstellen`, dafür exportiert `speicher.js` für Node), Zahlwort-Parser (inkl. „minus“ und bis 1000), Vosk-Grammatik (`VoskErkennung.WOERTER`), Jonas-Schnipsel vollständig, Level-Generatoren Schrauben/Unblock, Server-Helfer (`hilfe.js`: Benutzername, Mail, Klassen-CSV, Rekord-Schlüssel, Passwort-Hash), zentrales M365-SSO (`sso.js`: Proxy-Header, Abmelde-URL, Übergabe-Token), Turnier-Logik (`turnier.js`: Gruppen, K.-o.-Baum, Wertung, Zustandsautomat, Aufgabenfilter, Durchspielen), Tag-der-offenen-Tür-Logik (`tdot.js`: Stationen, Wertung, Bestwert, Pause/Löschen). Kein Test für HTTP-Routen oder UI.
 
 ## Frontend
 
@@ -89,19 +90,21 @@ Einstieg `server/server.js` (ein `http.createServer`, Routing per `"${METHODE} $
 | `turnier-routen.js` | HTTP-Routen `/api/turnier/*` und SSE-Live-Verbindungen |
 | `tdot.js` | SQLite-Dienst für „Tag der offenen Tür“ (Stationen, Highscores, Bestwert-Logik) |
 | `tdot-routen.js` | HTTP-Routen `/api/tdot/*` und SSE-Live-Verbindungen für den Beamer |
-| `einstellungen.js` | `ANMELDUNG`, `DOMAIN`, MS-Daten, `ADRESSE` aus Env |
-| `sso.js` | Microsoft-Login (bgbb): start → rückruf → `/#sso=<Übergabe>` → einlösen |
+| `einstellungen.js` | `ANMELDUNG`, `DOMAIN`, `M365` (`url`, `devEmail`), `ADRESSE` aus Env |
+| `sso.js` | zentraler M365-Login (`bgbb`): Proxy-Header `X-Auth-Request-*` auslesen → `/#sso=<Übergabe>` → einlösen |
 
-**Env:** `PORT` (8080), `DATEN` (Ordner der DB), `ADMIN_PASSWORT` (fehlt → /admin aus), `ERLAUBTE_ORIGIN` (CORS, Komma-Liste), `APP` (App-Ordner, leer = nur API), `HINTER_PROXY` (`0` = X-Forwarded-For ignorieren), `ANMELDUNG` (`codes`|`piazzi`|`bgbb`), `MAIL_DOMAIN`, `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `OEFFENTLICHE_ADRESSE`, `MS_LOGIN_BASIS` (nur Tests).
+**Env:** `PORT` (8080), `DATEN` (Ordner der DB), `ADMIN_PASSWORT` (fehlt → /admin aus), `ERLAUBTE_ORIGIN` (CORS, Komma-Liste), `APP` (App-Ordner, leer = nur API), `HINTER_PROXY` (`0` = X-Forwarded-For ignorieren), `ANMELDUNG` (`codes`|`piazzi`|`bgbb`), `MAIL_DOMAIN`, `M365_LOGIN_URL` (Standard `https://login.bgblumenstrasse.at` bei `bgbb`), `DEV_M365_EMAIL` (nur lokal außerhalb `production`), `OEFFENTLICHE_ADRESSE` (optional).
 
-### Routen `/api`
+### Routen `/api` und `/auth`
 
 | Route | Wann | Zweck |
 |---|---|---|
-| `GET /ping` | immer | `{anmeldung, domain}` – App entscheidet daran, welche Anmeldung sie zeigt |
-| `POST /einloesen` | codes | Einmal-Code → Spieler + Geräte-Schlüssel |
-| `POST /konto`, `POST /anmelden`, `GET /konten` | piazzi | Konto anlegen, anmelden, öffentliche Kontenliste (Name + Emoji) |
-| `GET /sso/start`, `GET /sso/rueckruf`, `POST /sso/einloesen` | bgbb | Microsoft-Login |
+| `GET /api/ping` | immer | `{anmeldung, domain, ssoAbmelden?}` – App entscheidet daran über Anmeldung, Schullogo (`bgbb-modus`) und zentrale Abmelde-URL |
+| `POST /api/einloesen` | codes | Einmal-Code → Spieler + Geräte-Schlüssel |
+| `POST /api/konto`, `POST /api/anmelden`, `GET /api/konten` | piazzi | Konto anlegen, anmelden, öffentliche Kontenliste (Name + Emoji) |
+| `GET /auth/microsoft` | bgbb | liest `X-Auth-Request-Email` / `-Preferred-Username` / `-User` (Caddy `forward_auth`) → `/#sso=<Übergabe>` |
+| `GET /api/sso/start` | bgbb | Weiterleitung `302` auf `/auth/microsoft` (Abwärtskompatibilität für gecachte PWAs) |
+| `POST /api/sso/einloesen` | bgbb | einmaliges Übergabe-Token → Spieler + Geräte-Schlüssel |
 | `POST /sync` | Bearer | Rekorde, Runden, Sterne-Buchungen hochladen; Antwort mit Name, Gruppe, Rekorden, Kontostand |
 | `GET /liste?key=&bereich=gruppe` | Bearer | eine Bestenliste (Top 20 + eigener Platz) |
 | `GET /bestenlisten?bereich=` | Bearer | alle Kategorien, je Top 5 + eigener Platz |
@@ -151,11 +154,11 @@ Auth: `Authorization: Bearer <schluessel>`; gespeichert wird nur `sha256` in Tab
 - Nicht im Repo: `server/.env`, `server/*.env`, `server/daten/`, `.claude/`.
 - **Turniermodus (`/turnier`)**:
   - Reine In-Memory-Verwaltung (`server/turnier.js`), keine SQLite-Speicherung, keine Sterne- oder Rekordänderung.
-  - Zustände: `lobby` ──starten──▶ `vorschau` ──runde_starten──▶ `countdown` (3 s) ──▶ `laeuft` ──alle fertig / Zeit um / beenden──▶ `auswertung` ──naechste──▶ `vorschau` (Folgerunde) bzw. `ende` (letzte Runde).
+  - Zustände: `lobby` ──starten──▶ `vorschau` ──runde_starten──▶ `countdown` (3 s) ──▶ `laeuft` ──alle fertig / Zeit um / beenden──▶ `auswertung` ──naechste──▶ `vorschau` (Folgerunde) bzw. `ende` (letzte Runde). `neu_mischen` ist nur in `vorschau` vor Runde 1 erlaubt.
   - SSE-Ereignisse: `hallo` (Zustand + Synchronzeit), `teilnehmer`, `beitritt` (`{ offen }`), `vorschau`, `countdown`, `aufgaben` (ohne Lösungen), `fortschritt`, `rundenende`, `ende`, `entfernt`.
   - Server-Timer: Automatischer Countdown (3 s) und Runden-Timeout (`dauerMs` + 2 s Kulanz). Bei Abbruch/vorzeitigem Beenden werden die Timer per `timerLoeschen()` aufgeräumt.
   - Inaktive Turniere (>3 h inaktiv oder >8 h alt) werden alle 10 min per `aufraeumenAlle()` entfernt und deren offene SSE-Verbindungen ordentlich per `res.end()` geschlossen.
-  - Formate: Sprint (1 Runde, alle zusammen), K.-o. (1-gegen-1 mit Freilosen, Kampflos-Wertung bei Ausfall, Entscheidungsaufgabe bei Duell-Gleichstand, optional Spiel um Platz 3), Liga (Sprintrunden mit Punkten 10, 8, 6, 5...), Gruppenphase → K.-o. (feste Gruppen über Vorrunden, danach K.-o.-Baum der besten Aufsteiger).
+  - Formate: Sprint (1 Runde, alle zusammen), K.-o. (1-gegen-1 mit Freilosen, Kampflos-Wertung bei Ausfall, Entscheidungsaufgabe bei Duell-Gleichstand, Finale ohne Spiel um Platz 3; Ausgeschiedene werden nach richtiger Aufgabenanzahl ihrer letzten Runde statt ex aequo gereiht; bei Gleichstand wird `siegerGrund` angegeben), Liga (Sprintrunden mit Punkten 10, 8, 6, 5...), Gruppenphase → K.-o. (feste Gruppen über Vorrunden, danach K.-o.-Baum der besten Aufsteiger).
 - **Tag der offenen Tür (`/offene-tuer`, Schüler über `/?tdot=CODE`)**:
   - Stationen und Highscores liegen dauerhaft in SQLite (`tdot_stationen`, `tdot_ergebnisse`), geschützt für die Lehrkraft über `leitung_hash` (Bearer-Token im `localStorage`/`sessionStorage`).
   - Schüler scannen den QR-Code (`/?tdot=CODE`), geben Spitznamen + Emoji ein und rechnen direkt im normalen Rechner (`index.html` `#runde`, ohne `Speicher`- oder `Online`-Nutzung).

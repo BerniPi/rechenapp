@@ -452,8 +452,26 @@
     }
   }
 
+  function bgbbModusPruefen() {
+    try {
+      document.body.classList.toggle('bgbb-modus', localStorage.getItem('rechenheld-konten') === 'bgbb');
+    } catch (e) {}
+    fetch('/api/ping', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || !j.anmeldung) return;
+        document.body.classList.toggle('bgbb-modus', j.anmeldung === 'bgbb');
+        try {
+          if (j.anmeldung === 'codes') localStorage.removeItem('rechenheld-konten');
+          else localStorage.setItem('rechenheld-konten', j.anmeldung);
+        } catch (e) {}
+      })
+      .catch(() => {});
+  }
+
   // ---------- Initialisierung ----------
   async function appStarten() {
+    bgbbModusPruefen();
     const setupCtrl = formularController({
       root: $('#setup-form'),
       titelInput: $('#tdot-titel'),

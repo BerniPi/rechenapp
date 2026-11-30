@@ -40,6 +40,16 @@
   gap: 16px;
 }
 
+.tdot-setup-titel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tdot-schul-logo {
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
 .tdot-setup-kopf h1 {
   margin: 0;
   font-size: clamp(26px, 4vw, 36px);

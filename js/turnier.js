@@ -430,17 +430,12 @@
       }
       case 'auswertung': {
         zeigeScreen('screen-kind-ergebnis');
-        const ich = z.ich;
         if (ich) {
           const ausgang = ich.ausgang || (ich.aktiv ? 'gewonnen' : 'verloren');
           if (ausgang === 'gewonnen') {
             $('#kind-ergebnis-emoji').textContent = '🎉';
             $('#kind-ergebnis-titel').textContent = 'Gewonnen!';
             $('#kind-ergebnis-nachricht').textContent = 'Du bist weiter!';
-          } else if (ausgang === 'platz3') {
-            $('#kind-ergebnis-emoji').textContent = '🥉';
-            $('#kind-ergebnis-titel').textContent = 'Halbfinale beendet';
-            $('#kind-ergebnis-nachricht').textContent = "Knapp verloren – jetzt geht's um Platz 3!";
           } else if (ausgang === 'gruppe') {
             $('#kind-ergebnis-emoji').textContent = '👏';
             $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
@@ -454,6 +449,7 @@
             $('#kind-ergebnis-titel').textContent = 'Stark gekämpft!';
             $('#kind-ergebnis-nachricht').textContent = 'Du scheidest aus und schaust jetzt zu.';
           }
+          kindErgebnisDetailsRendern(ich);
         }
         break;
       }
@@ -535,6 +531,10 @@
   function vorschauRendern(runde) {
     if (!runde) return;
     $('#vorschau-stufe').textContent = rundeStufenName(runde.stufe, runde.nr);
+    const btnNeuMischen = $('#btn-neu-mischen');
+    if (btnNeuMischen) {
+      btnNeuMischen.classList.toggle('versteckt', rolle !== 'leitung' || runde.nr !== 1);
+    }
     const raster = $('#vorschau-spiele-raster');
     if (!raster) return;
     raster.innerHTML = '';
@@ -543,8 +543,8 @@
       const karte = document.createElement('div');
       karte.className = 'duell-karte';
 
-      const titel = sp.typ === 'platz3'
-        ? '<div class="grau klein fett text-blau">🥉 Spiel um Platz 3</div>'
+      const titel = sp.typ === 'finale'
+        ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
         : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>` : `<div class="grau klein">Spiel ${idx + 1}</div>`);
 
       if (sp.teilnehmer.length > 2) {
@@ -780,6 +780,37 @@
   // -------------------------------------------------------------------
   // Ergebnis der Runde (Beamer)
   // -------------------------------------------------------------------
+  function siegerGrundIcon(art) {
+    switch (art) {
+      case 'zusatzaufgabe': return '⚡';
+      case 'los': return '🎲';
+      case 'zeit':
+      case 'strafzeit':
+      case 'zeit_und_fehler':
+      case 'letzter_punkt':
+        return '⏱️';
+      case 'fehler':
+      case 'fehlerabzug':
+        return '✓';
+      default:
+        return 'ℹ️';
+    }
+  }
+
+  function ergebnisWertText(e, sp) {
+    if (sp.freilos || e.freilos) return 'Freilos';
+    if (e.kampflos && e.nichtAngetreten) return 'Verlassen';
+    if (e.kampflos) return 'Kampflos weiter';
+    if (e.nichtAngetreten) return 'Nicht angetreten';
+    const zeitModus = istZeitModusAktiv();
+    const fehlerTeil = e.falsch ? `, ${e.falsch} Fehler` : '';
+    if (zeitModus) {
+      const punkteTeil = e.punkte !== e.richtig ? ` → ${e.punkte} Pkt.` : '';
+      return `${e.richtig} richtig${fehlerTeil}${punkteTeil}`;
+    }
+    return `${e.richtig} richtig${fehlerTeil} (${e.zeit} s)`;
+  }
+
   function ergebnisRendern(runde) {
     if (!runde) return;
     const raster = $('#ergebnis-spiele-raster');
@@ -791,8 +822,8 @@
       karte.className = 'duell-karte';
 
       const erg = sp.ergebnis || [];
-      const titel = sp.typ === 'platz3'
-        ? '<div class="grau klein fett text-blau">🥉 Spiel um Platz 3</div>'
+      const titel = sp.typ === 'finale'
+        ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
         : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>` : `<div class="grau klein">Spiel ${idx + 1}</div>`);
 
       let html = titel;
@@ -804,22 +835,16 @@
         html += `
           <div class="duell-kontrahenten ${istGewinner ? 'text-gruen fett' : 'grau'}">
             <span>${istGewinner ? '👑 ' : ''}${emoji} ${escapeHtml(name)}</span>
-            <span>${e.richtig} richtig (${e.zeit} s)</span>
+            <span>${escapeHtml(ergebnisWertText(e, sp))}</span>
           </div>
         `;
       });
-      if (sp.entscheidung) {
-        if (sp.entscheidung.geloestVon) {
-          const siegerTn = (sp.teilnehmer || []).find((t) => (typeof t === 'string' ? t === sp.entscheidung.geloestVon : t.id === sp.entscheidung.geloestVon));
-          const name = siegerTn ? (siegerTn.name || siegerTn.id) : sp.entscheidung.geloestVon;
-          html += `<div class="klein fett text-blau mt-1">⚡ Entschieden durch Zusatzaufgabe: ${escapeHtml(name)}</div>`;
-        } else if (sp.entscheidung.los) {
-          const siegerTn = (sp.teilnehmer || []).find((t) => (typeof t === 'string' ? t === sp.entscheidung.losEntscheidung : t.id === sp.entscheidung.losEntscheidung));
-          const name = siegerTn ? (siegerTn.name || siegerTn.id) : sp.entscheidung.losEntscheidung;
-          html += `<div class="klein fett text-blau mt-1">🎲 Entschieden durch Los: ${escapeHtml(name)}</div>`;
-        } else {
-          html += '<div class="klein fett text-blau mt-1">⚡ Entscheidung läuft …</div>';
-        }
+      if (sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung) {
+        html += '<div class="klein fett text-blau mt-1">⚡ Entscheidung läuft …</div>';
+      } else if (sp.siegerGrund && sp.siegerGrund.text && erg[0]) {
+        const siegerTn = (sp.teilnehmer || []).find((t) => (typeof t === 'string' ? t === erg[0].id : t.id === erg[0].id));
+        const siegerName = siegerTn ? (siegerTn.name || siegerTn.id) : erg[0].id;
+        html += `<div class="sieger-grund">${siegerGrundIcon(sp.siegerGrund.art)} ${escapeHtml(siegerName)} gewinnt: ${escapeHtml(sp.siegerGrund.text)}</div>`;
       }
       karte.innerHTML = html;
       raster.appendChild(karte);
@@ -835,6 +860,17 @@
     if (titelElem) {
       titelElem.textContent = (aktuellerZustand && aktuellerZustand.titel) || 'Rechen-Turnier';
     }
+    const grundElem = $('#siegerehrung-grund');
+    const grund = aktuellerZustand && aktuellerZustand.siegerGrund;
+    if (grundElem) {
+      if (grund && grund.text) {
+        grundElem.textContent = `${siegerGrundIcon(grund.art)} ${grund.text}`;
+        grundElem.classList.remove('versteckt');
+      } else {
+        grundElem.textContent = '';
+        grundElem.classList.add('versteckt');
+      }
+    }
     const sortiert = teilnehmer.slice().sort((a, b) => {
       const pA = Number.parseInt(a.platz) || 999;
       const pB = Number.parseInt(b.platz) || 999;
@@ -845,18 +881,14 @@
     const p2 = sortiert.find((t) => String(t.platz) === '2');
     const p3 = sortiert.find((t) => String(t.platz) === '3');
 
-    if (p1) {
-      $('#podest-emoji-1').textContent = p1.emoji;
-      $('#podest-name-1').textContent = p1.name;
-    }
-    if (p2) {
-      $('#podest-emoji-2').textContent = p2.emoji;
-      $('#podest-name-2').textContent = p2.name;
-    }
-    if (p3) {
-      $('#podest-emoji-3').textContent = p3.emoji;
-      $('#podest-name-3').textContent = p3.name;
-    }
+    $('#podest-emoji-1').textContent = p1 ? p1.emoji : '🥇';
+    $('#podest-name-1').textContent = p1 ? p1.name : '-';
+    $('#podest-emoji-2').textContent = p2 ? p2.emoji : '🥈';
+    $('#podest-name-2').textContent = p2 ? p2.name : '-';
+    const platz3Box = $('.podest-platz.platz-3');
+    if (platz3Box) platz3Box.classList.toggle('versteckt', !p3);
+    $('#podest-emoji-3').textContent = p3 ? p3.emoji : '🥉';
+    $('#podest-name-3').textContent = p3 ? p3.name : '-';
 
     const tbody = $('#endrangliste tbody');
     if (tbody) {
@@ -870,6 +902,24 @@
         tbody.appendChild(tr);
       });
     }
+  }
+
+  function kindErgebnisDetailsRendern(ich) {
+    const detailsElem = $('#kind-ergebnis-details');
+    if (!detailsElem || !ich) return;
+    const hatZahlen = typeof ich.richtig === 'number';
+    const grundHtml = ich.siegerGrund && ich.siegerGrund.text
+      ? `<p class="sieger-grund mt-1">${escapeHtml(ich.siegerGrund.text)}</p>`
+      : '';
+    if (!hatZahlen) {
+      detailsElem.innerHTML = grundHtml;
+      return;
+    }
+    detailsElem.innerHTML = `
+      <p><strong>${ich.richtig || 0}</strong> richtig${ich.falsch ? `, <strong>${ich.falsch}</strong> Fehler` : ''}</p>
+      ${ich.zeit && !istZeitModusAktiv() ? `<p class="grau klein">Zeit: ${ich.zeit} s</p>` : ''}
+      ${grundHtml}
+    `;
   }
 
   function rundenendeRendern(daten) {
@@ -887,6 +937,7 @@
     if (daten && daten.runde) aktuellerZustand.runde = daten.runde;
     if (daten && daten.teilnehmer) aktuellerZustand.teilnehmer = daten.teilnehmer;
     if (daten && daten.ich) aktuellerZustand.ich = daten.ich;
+    aktuellerZustand.siegerGrund = (daten && daten.siegerGrund) || null;
 
     if (rolle === 'leitung' || rolle === 'zuschauer') {
       zeigeScreen('screen-ergebnis');
@@ -897,8 +948,6 @@
     } else if (rolle === 'kind') {
       zeigeScreen('screen-kind-ergebnis');
       const ich = daten && daten.ich;
-      const format = (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.format) || 'ko';
-      const detailsElem = $('#kind-ergebnis-details');
 
       if (ich) {
         const ausgang = ich.ausgang || (ich.weiter ? 'gewonnen' : 'verloren');
@@ -906,10 +955,6 @@
           $('#kind-ergebnis-emoji').textContent = '🎉';
           $('#kind-ergebnis-titel').textContent = 'Gewonnen!';
           $('#kind-ergebnis-nachricht').textContent = 'Du bist weiter!';
-        } else if (ausgang === 'platz3') {
-          $('#kind-ergebnis-emoji').textContent = '🥉';
-          $('#kind-ergebnis-titel').textContent = 'Halbfinale beendet';
-          $('#kind-ergebnis-nachricht').textContent = "Knapp verloren – jetzt geht's um Platz 3!";
         } else if (ausgang === 'gruppe') {
           $('#kind-ergebnis-emoji').textContent = '👏';
           $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
@@ -923,12 +968,7 @@
           $('#kind-ergebnis-titel').textContent = 'Stark gekämpft!';
           $('#kind-ergebnis-nachricht').textContent = 'Du scheidest aus und schaust jetzt zu.';
         }
-        if (detailsElem) {
-          detailsElem.innerHTML = `
-            <p><strong>${ich.richtig || 0}</strong> richtig${ich.falsch ? `, <strong>${ich.falsch}</strong> Fehler` : ''}</p>
-            ${ich.zeit ? `<p class="grau klein">Zeit: ${ich.zeit} s</p>` : ''}
-          `;
-        }
+        kindErgebnisDetailsRendern(ich);
       }
     }
   }
@@ -947,6 +987,7 @@
     aktuellerZustand.phase = 'ende';
     if (daten && daten.teilnehmer) aktuellerZustand.teilnehmer = daten.teilnehmer;
     if (daten && daten.ich) aktuellerZustand.ich = daten.ich;
+    aktuellerZustand.siegerGrund = (daten && daten.siegerGrund) || null;
 
     if (rolle === 'leitung' || rolle === 'zuschauer') {
       zeigeScreen('screen-siegerehrung');
@@ -1478,7 +1519,6 @@
       case 'halbfinale': return 'Halbfinale';
       case 'viertelfinale': return 'Viertelfinale';
       case 'achtelfinale': return 'Achtelfinale';
-      case 'platz3': return 'Spiel um Platz 3';
       case 'gruppe': return `Gruppenphase (Runde ${nr})`;
       case 'liga': return `Liga (Runde ${nr})`;
       default: return `Runde ${nr}`;
@@ -1636,7 +1676,25 @@
     }
   }
 
+  function bgbbModusPruefen() {
+    try {
+      document.body.classList.toggle('bgbb-modus', localStorage.getItem('rechenheld-konten') === 'bgbb');
+    } catch (e) {}
+    fetch('/api/ping', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || !j.anmeldung) return;
+        document.body.classList.toggle('bgbb-modus', j.anmeldung === 'bgbb');
+        try {
+          if (j.anmeldung === 'codes') localStorage.removeItem('rechenheld-konten');
+          else localStorage.setItem('rechenheld-konten', j.anmeldung);
+        } catch (e) {}
+      })
+      .catch(() => {});
+  }
+
   async function appStarten() {
+    bgbbModusPruefen();
     initRechenarten();
     initEmojiRaster();
 

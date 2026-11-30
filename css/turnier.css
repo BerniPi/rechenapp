@@ -72,10 +72,25 @@
 }
 
 .text-mitte { text-align: center; }
+.mt-1 { margin-top: 0.5rem; }
 .mt-2 { margin-top: 1rem; }
 .grau { color: #64748b; }
 .klein { font-size: 0.9rem; }
+.fett { font-weight: 700; }
+.text-gruen { color: #15803d; }
+.text-blau { color: #1d4ed8; }
 .untertitel { color: #64748b; margin-top: -0.2rem; margin-bottom: 1.5rem; }
+
+.sieger-grund {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin-top: 0.35rem;
+}
 
 /* Feld-Gruppen */
 .feld-gruppe {
@@ -256,6 +271,20 @@
 @keyframes drehe {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+.turnier-setup-kopf {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+.turnier-setup-kopf h1 {
+  margin-top: 0;
+}
+.turnier-schul-logo {
+  width: 52px;
+  height: 52px;
+  flex: none;
 }
 
 /* ========================================================
@@ -790,4 +819,5 @@ body.rechnen-aktiv #app-container {
   .podest-container { height: auto !important; margin: 1rem 0 !important; }
   .podest-sockel { border: 1px solid #ccc !important; }
   .turnier-tabelle { width: 100% !important; max-width: 100% !important; }
+  .sieger-grund { background: #f8fafc !important; color: black !important; border-color: #cbd5e1 !important; }
 }

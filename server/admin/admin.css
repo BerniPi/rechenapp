@@ -60,6 +60,12 @@ label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-
 .fehler { color: var(--rot); margin: 0; min-height: 1.2em; }
 
 /* Kopf + Tabs */
+.admin-titel-zeile { display: flex; align-items: center; gap: 10px; }
+.schul-logo { display: none; width: 36px; height: 36px; object-fit: contain; flex: none; }
+body.bgbb-modus .schul-logo { display: block; }
+@media (prefers-color-scheme: dark) {
+  .schul-logo { filter: invert(1); }
+}
 .kopf { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .kopf h1 { flex: none; }
 .tabs { display: flex; gap: 4px; background: var(--karte); padding: 4px; border-radius: 12px; flex: 1; max-width: max-content; }

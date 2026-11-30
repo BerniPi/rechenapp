@@ -36,8 +36,13 @@
       </div>
 
       <div class="turnier-karte breite-box">
-        <h1>🏆 Neues Turnier</h1>
-        <p class="untertitel">Veranstalte ein Rechen-Turnier in der Klasse. Ohne Anmeldung, ohne Installation.</p>
+        <div class="turnier-setup-kopf">
+          <img class="schul-logo turnier-schul-logo" src="/icons/bgbb-logo.png" alt="BG Blumenstraße Bregenz" width="52" height="52" decoding="async">
+          <div>
+            <h1>🏆 Neues Turnier</h1>
+            <p class="untertitel">Veranstalte ein Rechen-Turnier in der Klasse. Ohne Anmeldung, ohne Installation.</p>
+          </div>
+        </div>
 
         <div class="feld-gruppe">
           <label for="turnier-titel">Titel (optional)</label>
@@ -139,6 +144,7 @@
     <section id="screen-lobby" class="screen">
       <div class="beamer-layout">
         <header class="beamer-kopf">
+          <img class="schul-logo turnier-schul-logo" src="/icons/bgbb-logo.png" alt="BG Blumenstraße Bregenz" width="52" height="52" decoding="async">
           <div class="beamer-titel-box">
             <h1 id="lobby-titel">Rechen-Turnier</h1>
             <div class="turnier-adresse">
@@ -248,8 +254,11 @@
     <section id="screen-siegerehrung" class="screen">
       <div class="beamer-layout">
         <header class="beamer-kopf text-mitte">
-          <h1>🎉 Siegerehrung 🎉</h1>
-          <p class="untertitel" id="siegerehrung-titel">Rechen-Turnier</p>
+          <div>
+            <h1>🎉 Siegerehrung 🎉</h1>
+            <p class="untertitel" id="siegerehrung-titel">Rechen-Turnier</p>
+            <p id="siegerehrung-grund" class="sieger-grund versteckt"></p>
+          </div>
         </header>
 
         <div class="podest-container">

@@ -44,10 +44,10 @@ const Online = {
     return r.j;
   },
 
-  // Welche Anmeldung bietet der Server an? → { anmeldung: 'codes'|'piazzi'|'bgbb', domain }
+  // Welche Anmeldung bietet der Server an? → { anmeldung: 'codes'|'piazzi'|'bgbb', domain, ssoAbmelden }
   async info(server) {
     const j = await this.muss(server, 'GET', 'ping');
-    return { anmeldung: j.anmeldung || 'codes', domain: j.domain || null };
+    return { anmeldung: j.anmeldung || 'codes', domain: j.domain || null, ssoAbmelden: j.ssoAbmelden || null };
   },
 
   // Antwort des Servers → Verbindung. neu = frisches Konto: die Sterne dieses Geräts werden zum Startguthaben.
@@ -74,7 +74,7 @@ const Online = {
     return { verbindung: this.verbindung(server, j, false), j };
   },
   ssoStarten(server) {
-    location.href = `${this.basis(server)}sso/start`;
+    location.href = server ? `${server.replace(/\/+$/, '')}/auth/microsoft` : new URL('auth/microsoft', location.href).href;
   },
   async ssoEinloesen(server, token) {
     const j = await this.muss(server, 'POST', 'sso/einloesen', { body: { token } });
