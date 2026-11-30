@@ -38,6 +38,44 @@
   let spielStaende = new Map();
   let ssePruefungLaeuft = false;
 
+  // Beamer: Live-Stände (inkl. aktueller Aufgabe) & Finale
+  let beamerStaende = new Map();
+  let finaleVerlauf = new Map();
+  const finaleBlitzTimer = new Map();
+  let schnellsterBlitzTimer = null;
+
+  // Kind: Übungsmodus (für Freilose & ausgeschiedene Teilnehmer)
+  let uebungsModus = false; // false | 'freilos' | 'ausgeschieden'
+  let uebungsGen = null;
+  let uebungsAufgabe = null;
+  let uebungRichtig = 0;
+  let uebungFalsch = 0;
+
+  function spieleSortieren(spiele) {
+    if (!Array.isArray(spiele)) return [];
+    return spiele.slice().sort((a, b) => Number(Boolean(a && a.freilos)) - Number(Boolean(b && b.freilos)));
+  }
+
+  function meinAktuellesSpiel(runde) {
+    if (!runde || !Array.isArray(runde.spiele) || !meinTeilnehmer) return null;
+    return runde.spiele.find((s) => Array.isArray(s.teilnehmer) && s.teilnehmer.some((t) => t.id === meinTeilnehmer.id)) || null;
+  }
+
+  function istFinaleLive(runde) {
+    if (!runde || !Array.isArray(runde.spiele) || runde.spiele.length !== 1) return false;
+    const sp = runde.spiele[0];
+    return Boolean(sp && !sp.freilos && Array.isArray(sp.teilnehmer) && sp.teilnehmer.length === 2
+      && (runde.stufe === 'finale' || sp.typ === 'finale'));
+  }
+
+  function aufgabeHtml(auf) {
+    if (!auf) return '';
+    const luecke = '<span class="luecke">&nbsp;</span>';
+    const zeichen = Aufgaben.ZEICHEN[auf.op] || auf.op;
+    const zahl = (n, mitKlammer = false) => (n === null ? luecke : Aufgaben.zahlText(n, mitKlammer));
+    return `${zahl(auf.a, false)} ${zeichen} ${zahl(auf.b, true)} = ${zahl(auf.c, false)}`;
+  }
+
   function istChallengeModeAktiv() {
     return Boolean(aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.challengeMode);
   }
@@ -68,7 +106,7 @@
       }
 
       const handyUhr = $('#uhr');
-      if (handyUhr) {
+      if (handyUhr && uebungsModus !== 'ausgeschieden') {
         if (istEntscheidung || (istZeitModusAktiv() && endeUm !== null)) {
           const restMs = Math.max(0, (endeUm || (basisStart + 60000)) - serverJetzt);
           const restSek = Math.ceil(restMs / 1000);
@@ -173,6 +211,11 @@
       aktuellerZustand.phase = 'vorschau';
       aktuellerZustand.runde = daten.runde;
       if (daten.baum !== undefined) aktuellerZustand.baum = daten.baum;
+      meineAufgaben = [];
+      meinSpielId = null;
+      aufgabenIndex = 0;
+      if (uebungsModus === 'freilos') uebungBeenden(false);
+      if (rolle === 'kind' && uebungsModus === 'ausgeschieden') return;
       zustandAktualisieren(aktuellerZustand);
     });
 
@@ -189,8 +232,30 @@
       if (rolle === 'leitung' || rolle === 'zuschauer') {
         zeigeScreen('screen-live');
         liveRendern(aktuellerZustand.runde);
+        countdownStarten(daten.startUm, daten.dauerMs);
+        return;
       }
-      countdownStarten(daten.startUm, daten.dauerMs);
+      if (rolle === 'kind') {
+        if (uebungsModus === 'ausgeschieden') return;
+        const sp = meinAktuellesSpiel(aktuellerZustand.runde);
+        if (!sp) {
+          countdownStoppen();
+          zeigeScreen('screen-warten');
+          $('#warten-status').textContent = 'Runde läuft – du schaust zu.';
+          $('#warten-gegner-info').classList.add('versteckt');
+          const uebBtn = $('#btn-warten-ueben');
+          if (uebBtn) {
+            uebBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+            uebBtn.classList.remove('versteckt');
+          }
+          return;
+        }
+        if (sp.freilos && uebungsModus === 'freilos') {
+          rundenUhrStarten(daten.startUm, daten.dauerMs);
+          return;
+        }
+        countdownStarten(daten.startUm, daten.dauerMs);
+      }
     });
 
     eventSource.addEventListener('beitritt', (ev) => {
@@ -205,6 +270,7 @@
 
     eventSource.addEventListener('aufgaben', (ev) => {
       const daten = JSON.parse(ev.data);
+      if (uebungsModus) uebungBeenden(false);
       meinSpielId = daten.spiel;
       meineAufgaben = daten.aufgaben || [];
       aufgabenIndex = 0;
@@ -226,6 +292,7 @@
 
     eventSource.addEventListener('entscheidung', (ev) => {
       const daten = JSON.parse(ev.data);
+      if (uebungsModus) uebungBeenden(false);
       const warSchonEntscheidung = istEntscheidung && meinSpielId === daten.spiel;
       istEntscheidung = true;
       meinSpielId = daten.spiel;
@@ -249,7 +316,14 @@
       if (!aktuellerZustand) aktuellerZustand = { code: turnierCode };
       aktuellerZustand.phase = 'entscheidung';
       if (daten && daten.runde) aktuellerZustand.runde = daten.runde;
+      if (daten && daten.entscheidungAufgaben) aktuellerZustand.entscheidungAufgaben = daten.entscheidungAufgaben;
+      if (rolle === 'kind' && uebungsModus === 'ausgeschieden') return;
       zustandAktualisieren(aktuellerZustand);
+    });
+
+    eventSource.addEventListener('entscheidung_fortschritt', (ev) => {
+      const daten = JSON.parse(ev.data);
+      finaleEntscheidungFortschritt(daten);
     });
 
     eventSource.addEventListener('fortschritt', (ev) => {
@@ -322,10 +396,14 @@
         break;
       }
       case 'entscheidung': {
-        zeigeScreen('screen-ergebnis');
-        ergebnisRendern(z.runde);
-        const btn = $('#btn-naechste-runde');
-        if (btn) btn.disabled = true;
+        if (istFinaleLive(z.runde)) {
+          finaleEntscheidungRendern(z.runde, z.entscheidungAufgaben || {});
+        } else {
+          zeigeScreen('screen-ergebnis');
+          ergebnisRendern(z.runde);
+          const btn = $('#btn-naechste-runde');
+          if (btn) btn.disabled = true;
+        }
         break;
       }
       case 'auswertung': {
@@ -353,6 +431,9 @@
 
     switch (z.phase) {
       case 'lobby': {
+        if (uebungsModus) uebungBeenden(false);
+        const uebBtn = $('#btn-warten-ueben');
+        if (uebBtn) uebBtn.classList.add('versteckt');
         zeigeScreen('screen-warten');
         $('#warten-status').textContent = 'Warte auf den Start durch die Lehrkraft …';
         $('#warten-gegner-info').classList.add('versteckt');
@@ -364,15 +445,21 @@
         sperreAufheben();
         spielStaende.clear();
         challengeAnzeigeVerstecken();
+        meineAufgaben = [];
+        meinSpielId = null;
+        aufgabenIndex = 0;
+        if (uebungsModus === 'freilos') uebungBeenden(false);
+        if (uebungsModus === 'ausgeschieden') break;
         zeigeScreen('screen-warten');
         $('#warten-status').textContent = 'Runde wird vorbereitet …';
         kindGegnerInfoRendern(z.runde);
         break;
       }
       case 'countdown': {
-        if (z.runde && ich && ich.aktiv) {
-          const sp = z.runde.spiele && z.runde.spiele.find((s) => s.teilnehmer.some((t) => t.id === ich.id));
-          if (sp && Array.isArray(sp.meineAufgaben) && sp.meineAufgaben.length > 0) {
+        if (uebungsModus === 'ausgeschieden') break;
+        const sp = meinAktuellesSpiel(z.runde);
+        if (sp && !sp.freilos && ich && ich.aktiv) {
+          if (Array.isArray(sp.meineAufgaben) && sp.meineAufgaben.length > 0) {
             meineAufgaben = sp.meineAufgaben;
             meinSpielId = sp.id;
           }
@@ -381,19 +468,37 @@
           meinFalsch = ich.falsch || 0;
           istEntscheidung = false;
         }
+        if (!sp) {
+          zeigeScreen('screen-warten');
+          $('#warten-status').textContent = 'Runde startet gleich – du schaust zu.';
+          $('#warten-gegner-info').classList.add('versteckt');
+          const uebBtn = $('#btn-warten-ueben');
+          if (uebBtn) {
+            uebBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+            uebBtn.classList.remove('versteckt');
+          }
+          break;
+        }
         if (z.countdownBis) countdownStarten(z.countdownBis, z.runde && z.runde.dauerMs);
         break;
       }
       case 'laeuft': {
         countdownStoppen();
-        if (z.runde && ich && ich.aktiv) {
+        if (uebungsModus === 'ausgeschieden') break;
+        const sp = meinAktuellesSpiel(z.runde);
+        if (sp && sp.freilos) {
+          uebungStarten('freilos', z.runde.start || (Date.now() + uhrOffsetMs), z.runde.dauerMs);
+          break;
+        }
+        if (z.runde && sp && ich && ich.aktiv) {
           if (ich.fertig) {
             zeigeScreen('screen-warten');
             $('#warten-status').textContent = 'Du hast alle Aufgaben gelöst! Warte auf das Rundenende …';
+            const uebBtn = $('#btn-warten-ueben');
+            if (uebBtn) uebBtn.classList.add('versteckt');
             return;
           }
-          const sp = z.runde.spiele && z.runde.spiele.find((s) => s.teilnehmer.some((t) => t.id === ich.id));
-          if (sp && Array.isArray(sp.meineAufgaben) && sp.meineAufgaben.length > 0) {
+          if (Array.isArray(sp.meineAufgaben) && sp.meineAufgaben.length > 0) {
             meineAufgaben = sp.meineAufgaben;
             meinSpielId = sp.id;
           }
@@ -405,13 +510,21 @@
           rechnenStarten(z.runde.start || (Date.now() + uhrOffsetMs), z.runde.dauerMs);
         } else {
           zeigeScreen('screen-warten');
-          $('#warten-status').textContent = 'Du schaust in dieser Runde zu.';
+          $('#warten-status').textContent = 'Du bist ausgeschieden und schaust zu.';
+          $('#warten-gegner-info').classList.add('versteckt');
+          const uebBtn = $('#btn-warten-ueben');
+          if (uebBtn) {
+            uebBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+            uebBtn.classList.remove('versteckt');
+          }
         }
         break;
       }
       case 'entscheidung': {
         countdownStoppen();
+        if (uebungsModus === 'ausgeschieden') break;
         if (z.entscheidung && z.entscheidung.aufgabe) {
+          if (uebungsModus) uebungBeenden(false);
           istEntscheidung = true;
           meinSpielId = z.entscheidung.spiel;
           meineAufgaben = [z.entscheidung.aufgabe];
@@ -425,39 +538,20 @@
         } else {
           zeigeScreen('screen-warten');
           $('#warten-status').textContent = 'Entscheidungsaufgabe läuft …';
+          $('#warten-gegner-info').classList.add('versteckt');
+          const uebBtn = $('#btn-warten-ueben');
+          if (uebBtn) uebBtn.classList.toggle('versteckt', Boolean(ich && ich.aktiv));
         }
         break;
       }
       case 'auswertung': {
-        zeigeScreen('screen-kind-ergebnis');
-        if (ich) {
-          const ausgang = ich.ausgang || (ich.aktiv ? 'gewonnen' : 'verloren');
-          if (ausgang === 'gewonnen') {
-            $('#kind-ergebnis-emoji').textContent = '🎉';
-            $('#kind-ergebnis-titel').textContent = 'Gewonnen!';
-            $('#kind-ergebnis-nachricht').textContent = 'Du bist weiter!';
-          } else if (ausgang === 'gruppe') {
-            $('#kind-ergebnis-emoji').textContent = '👏';
-            $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
-            $('#kind-ergebnis-nachricht').textContent = `Platz ${ich.spielPlatz || ich.platz || '-'} in deiner Gruppe – ${ich.punkte || 0} Punkte`;
-          } else if (ausgang === 'liga') {
-            $('#kind-ergebnis-emoji').textContent = '👏';
-            $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
-            $('#kind-ergebnis-nachricht').textContent = `Runde abgeschlossen! Platz ${ich.spielPlatz || ich.platz || '-'}`;
-          } else {
-            $('#kind-ergebnis-emoji').textContent = '👏';
-            $('#kind-ergebnis-titel').textContent = 'Stark gekämpft!';
-            $('#kind-ergebnis-nachricht').textContent = 'Du scheidest aus und schaust jetzt zu.';
-          }
-          kindErgebnisDetailsRendern(ich);
-        }
+        if (uebungsModus === 'ausgeschieden') break;
+        rundenendeRendern({ runde: z.runde, teilnehmer: z.teilnehmer, ich, siegerGrund: z.siegerGrund });
         break;
       }
       case 'ende': {
-        zeigeScreen('screen-kind-ergebnis');
-        $('#kind-ergebnis-emoji').textContent = '🏆';
-        $('#kind-ergebnis-titel').textContent = 'Turnier beendet!';
-        $('#kind-ergebnis-nachricht').textContent = ich && ich.platz ? `Du hast Platz ${ich.platz} erreicht!` : 'Tolle Leistung!';
+        if (uebungsModus) uebungBeenden(false);
+        turnierendeRendern({ teilnehmer: z.teilnehmer, ich, siegerGrund: z.siegerGrund });
         break;
       }
     }
@@ -539,13 +633,15 @@
     if (!raster) return;
     raster.innerHTML = '';
 
-    (runde.spiele || []).forEach((sp, idx) => {
+    spieleSortieren(runde.spiele).forEach((sp, idx) => {
       const karte = document.createElement('div');
-      karte.className = 'duell-karte';
+      karte.className = `duell-karte${sp.freilos ? ' ist-freilos' : ''}`;
 
       const titel = sp.typ === 'finale'
         ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
-        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>` : `<div class="grau klein">Spiel ${idx + 1}</div>`);
+        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>`
+          : sp.freilos ? '<div class="grau klein">Freilos · übt ohne Wertung</div>'
+            : `<div class="grau klein">Spiel ${idx + 1}</div>`);
 
       if (sp.teilnehmer.length > 2) {
         let spielerHtml = '<div class="gruppe-teilnehmer-liste mt-1">';
@@ -580,13 +676,24 @@
   }
 
   function kindGegnerInfoRendern(runde) {
-    if (!runde || !meinTeilnehmer) return;
-    const sp = (runde.spiele || []).find((s) => s.teilnehmer.some((t) => t.id === meinTeilnehmer.id));
     const kasten = $('#warten-gegner-info');
-    if (!sp || !kasten) return;
+    const uebBtn = $('#btn-warten-ueben');
+    if (!kasten) return;
+    const sp = meinAktuellesSpiel(runde);
+    if (!sp) {
+      kasten.classList.add('versteckt');
+      kasten.innerHTML = '';
+      $('#warten-status').textContent = 'Du bist ausgeschieden und schaust zu.';
+      if (uebBtn) {
+        uebBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+        uebBtn.classList.remove('versteckt');
+      }
+      return;
+    }
 
     kasten.classList.remove('versteckt');
     if (sp.teilnehmer.length > 2) {
+      if (uebBtn) uebBtn.classList.add('versteckt');
       const andere = sp.teilnehmer.filter((t) => t.id !== meinTeilnehmer.id);
       const namen = andere.map((t) => `${t.emoji} ${escapeHtml(t.name)}`).join(', ');
       kasten.innerHTML = `<p>${sp.gruppeNr ? `Gruppe ${sp.gruppeNr}` : 'Sprint'}: Du spielst gegen <strong>${namen}</strong></p>`;
@@ -595,8 +702,13 @@
 
     const gegner = sp.teilnehmer.find((t) => t.id !== meinTeilnehmer.id);
     if (sp.freilos || !gegner) {
-      kasten.innerHTML = '<p class="text-gruen">✨ Du hast in dieser Runde ein Freilos!</p>';
+      kasten.innerHTML = '<p class="text-gruen">✨ Du hast in dieser Runde ein Freilos! Du kannst ohne Wertung mitrechnen.</p>';
+      if (uebBtn) {
+        uebBtn.textContent = '🏋️ Jetzt schon üben (ohne Wertung)';
+        uebBtn.classList.remove('versteckt');
+      }
     } else {
+      if (uebBtn) uebBtn.classList.add('versteckt');
       kasten.innerHTML = `<p>Du spielst gegen <strong>${gegner.emoji} ${escapeHtml(gegner.name)}</strong></p>`;
     }
   }
@@ -642,8 +754,13 @@
           countdownAbgelaufen = true;
           if (overlay) overlay.classList.add('versteckt');
           const effektiveDauerMs = dauerMs || (aktuellerZustand && aktuellerZustand.runde && aktuellerZustand.runde.dauerMs);
-          if (rolle === 'kind' && meineAufgaben.length > 0) {
-            rechnenStarten(startUm, effektiveDauerMs);
+          if (rolle === 'kind') {
+            const sp = meinAktuellesSpiel(aktuellerZustand && aktuellerZustand.runde);
+            if (sp && !sp.freilos && meineAufgaben.length > 0) {
+              rechnenStarten(startUm, effektiveDauerMs);
+            } else if (sp && sp.freilos) {
+              uebungStarten('freilos', startUm, effektiveDauerMs);
+            }
           } else if (effektiveDauerMs) {
             rundenUhrStarten(startUm, effektiveDauerMs);
           }
@@ -658,14 +775,238 @@
   // -------------------------------------------------------------------
   // Live-Anzeige (Beamer)
   // -------------------------------------------------------------------
+  function beamerStandSetzen(sp) {
+    if (!sp || sp.freilos) return;
+    const aktuelle = sp.aktuelleAufgaben || {};
+    (sp.teilnehmer || []).forEach((tn) => {
+      const st = (sp.stand && sp.stand[tn.id]) || { richtig: 0, falsch: 0, index: 0 };
+      const aufg = tn.id in aktuelle ? aktuelle[tn.id] : null;
+      beamerStaende.set(tn.id, {
+        id: tn.id,
+        spiel: sp.id,
+        name: tn.name || '-',
+        emoji: tn.emoji || '👤',
+        richtig: Number(st.richtig) || 0,
+        falsch: Number(st.falsch) || 0,
+        index: Number(st.index) || 0,
+        fertig: Boolean(st.fertigUm),
+        zuletzt: Number(st.letzterPunktUm) || 0,
+        aufgabe: aufg,
+      });
+    });
+  }
+
+  function schnellsterAktualisieren(blitzId = null, blitzOk = null) {
+    const kasten = $('#live-schnellster');
+    if (!kasten || (rolle !== 'leitung' && rolle !== 'zuschauer')) return;
+    const liste = $('#live-spiele-liste');
+    if (liste && liste.classList.contains('finale-arena')) {
+      kasten.classList.add('versteckt');
+      return;
+    }
+
+    const kandidaten = Array.from(beamerStaende.values()).filter((e) => !e.fertig && e.aufgabe);
+    const aktiv = kandidaten.length ? kandidaten : Array.from(beamerStaende.values()).filter((e) => e.richtig > 0 || e.index > 0);
+    if (!aktiv.length) {
+      kasten.classList.add('versteckt');
+      return;
+    }
+    aktiv.sort((a, b) => {
+      if (b.richtig !== a.richtig) return b.richtig - a.richtig;
+      if (a.falsch !== b.falsch) return a.falsch - b.falsch;
+      if (b.index !== a.index) return b.index - a.index;
+      return (a.zuletzt || 0) - (b.zuletzt || 0);
+    });
+    const bester = aktiv[0];
+    if (!bester) {
+      kasten.classList.add('versteckt');
+      return;
+    }
+
+    $('#live-schnellster-spieler').textContent = `${bester.emoji} ${bester.name}`;
+    const ziel = istZeitModusAktiv()
+      ? `${bester.richtig} richtig`
+      : `${bester.richtig} / ${(aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10}`;
+    $('#live-schnellster-stand').textContent = `${ziel}${bester.falsch ? ` · ${bester.falsch} ❌` : ''}`;
+    const aufgEl = $('#live-schnellster-aufgabe');
+    if (aufgEl) {
+      aufgEl.innerHTML = bester.fertig ? '🏁 Fertig!' : (bester.aufgabe ? aufgabeHtml(bester.aufgabe) : '…');
+    }
+    kasten.classList.remove('versteckt');
+
+    if (blitzId && blitzId === bester.id && typeof blitzOk === 'boolean') {
+      kasten.classList.remove('ok', 'nok');
+      void kasten.offsetWidth;
+      kasten.classList.add(blitzOk ? 'ok' : 'nok');
+      clearTimeout(schnellsterBlitzTimer);
+      schnellsterBlitzTimer = setTimeout(() => kasten.classList.remove('ok', 'nok'), 450);
+    }
+  }
+
+  function finaleFortschrittHtml(tnId, st, zielAnzahl, zeitModus, verlauf) {
+    if (zeitModus) {
+      return '';
+    }
+    if (zielAnzahl <= 20) {
+      const idx = Number(st.index) || 0;
+      const schritte = verlauf || [];
+      return Array.from({ length: zielAnzahl }, (_, i) => {
+        let cls = 'punkt';
+        if (i < idx) {
+          cls += schritte[i] === false ? ' falsch' : ' richtig';
+        } else if (i === idx && !st.fertig) {
+          cls += ' jetzt';
+        }
+        return `<span class="${cls}"></span>`;
+      }).join('');
+    }
+    const prozent = Math.min(100, ((Number(st.index) || 0) / Math.max(1, zielAnzahl)) * 100);
+    return `<div class="balken"><div style="width: ${prozent}%"></div></div>`;
+  }
+
+  function finaleArenaRendern(sp, entscheidungAufgabe = null) {
+    const liste = $('#live-spiele-liste');
+    const kasten = $('#live-schnellster');
+    if (kasten) kasten.classList.add('versteckt');
+    if (!liste || !sp) return;
+    liste.className = 'live-spiele-liste finale-arena';
+    liste.innerHTML = '';
+
+    const zeitModus = istZeitModusAktiv();
+    const zielAnzahl = (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10;
+    const keypad = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '⌫', '0', '⏭️']
+      .map((z) => `<span>${z}</span>`).join('');
+
+    sp.teilnehmer.forEach((tn, idx) => {
+      if (idx === 1) {
+        const vs = document.createElement('div');
+        vs.className = 'finale-vs';
+        vs.textContent = 'VS';
+        liste.appendChild(vs);
+      }
+      const eintrag = beamerStaende.get(tn.id) || {
+        id: tn.id,
+        richtig: 0,
+        falsch: 0,
+        index: 0,
+        fertig: false,
+        aufgabe: null,
+      };
+      const aufgabe = entscheidungAufgabe || eintrag.aufgabe;
+      const ger = document.createElement('div');
+      ger.className = 'finale-geraet';
+      ger.id = `finale-geraet-${tn.id}`;
+      ger.innerHTML = `
+        <div class="finale-kopf">
+          <div class="finale-spieler">
+            <span>${tn.emoji}</span>
+            <span>${escapeHtml(tn.name)}</span>
+          </div>
+          <div class="finale-stand" id="finale-stand-${tn.id}">✅ ${eintrag.richtig} · ❌ ${eintrag.falsch}</div>
+        </div>
+        <div class="finale-fortschritt fortschritt" id="finale-fortschritt-${tn.id}">
+          ${entscheidungAufgabe
+            ? '<span class="entscheidung-hinweis">⚡ Entscheidung – nächste richtige Antwort gewinnt!</span>'
+            : finaleFortschrittHtml(tn.id, eintrag, zielAnzahl, zeitModus, finaleVerlauf.get(tn.id))}
+        </div>
+        <div class="finale-aufgabe-karte" id="finale-karte-${tn.id}">
+          <div class="finale-aufgabe-text" id="finale-aufgabe-${tn.id}">${
+            entscheidungAufgabe
+              ? aufgabeHtml(entscheidungAufgabe)
+              : eintrag.fertig ? '🏁 Fertig!' : (aufgabe ? aufgabeHtml(aufgabe) : '⏳')
+          }</div>
+          <div class="finale-aufgabe-status" id="finale-status-${tn.id}">${
+            entscheidungAufgabe
+              ? 'Entscheidungsaufgabe'
+              : eintrag.fertig ? 'Alle Aufgaben gelöst' : (zeitModus ? 'Zeit-Challenge' : `Aufgabe ${Math.min(eintrag.index + 1, zielAnzahl)} von ${zielAnzahl}`)
+          }</div>
+        </div>
+        <div class="finale-tastatur-deko" aria-hidden="true">${keypad}</div>
+      `;
+      liste.appendChild(ger);
+    });
+  }
+
+  function finaleBlitz(id, ok) {
+    const ger = $(`#finale-geraet-${id}`);
+    const karte = $(`#finale-karte-${id}`);
+    if (!ger || !karte) return;
+    ger.classList.remove('blitz-ok', 'blitz-nok');
+    karte.classList.remove('ok', 'nok');
+    void ger.offsetWidth;
+    ger.classList.add(ok ? 'blitz-ok' : 'blitz-nok');
+    karte.classList.add(ok ? 'ok' : 'nok');
+    clearTimeout(finaleBlitzTimer.get(id));
+    finaleBlitzTimer.set(id, setTimeout(() => {
+      ger.classList.remove('blitz-ok', 'blitz-nok');
+      karte.classList.remove('ok', 'nok');
+    }, 550));
+  }
+
+  function finaleEntscheidungRendern(runde, aufgabenMap = {}) {
+    if (!runde || !Array.isArray(runde.spiele) || !runde.spiele[0]) return;
+    const sp = runde.spiele[0];
+    $('#live-stufe').textContent = '🏆 Finale · ⚡ Entscheidung!';
+    const uhr = $('#live-uhr');
+    if (uhr) uhr.textContent = '⚡';
+    zeigeScreen('screen-live');
+    beamerStaende.clear();
+    beamerStandSetzen(sp);
+    finaleArenaRendern(sp, aufgabenMap[sp.id] || null);
+  }
+
+  function finaleEntscheidungFortschritt(daten) {
+    if (!daten || (rolle !== 'leitung' && rolle !== 'zuschauer')) return;
+    const liste = $('#live-spiele-liste');
+    if (!liste || !liste.classList.contains('finale-arena')) return;
+    finaleBlitz(daten.id, Boolean(daten.richtig));
+    const statusEl = $(`#finale-status-${daten.id}`);
+    if (statusEl && !daten.richtig) {
+      statusEl.textContent = `❌ Falsch – ${daten.sperreSek || 3} s Sperre`;
+    } else if (statusEl && daten.richtig) {
+      statusEl.textContent = '🏆 Richtig – Finale gewonnen!';
+    }
+    if (daten.aufgabe) {
+      $$('[id^="finale-aufgabe-"]').forEach((el) => {
+        el.innerHTML = aufgabeHtml(daten.aufgabe);
+      });
+    }
+  }
+
   function liveRendern(runde) {
     if (!runde) return;
     $('#live-stufe').textContent = rundeStufenName(runde.stufe, runde.nr);
     const liste = $('#live-spiele-liste');
     if (!liste) return;
     liste.innerHTML = '';
+    beamerStaende.clear();
+    finaleVerlauf.clear();
 
-    (runde.spiele || []).forEach((sp) => {
+    const spiele = spieleSortieren(runde.spiele);
+    spiele.forEach((sp) => beamerStandSetzen(sp));
+
+    if (istFinaleLive(runde)) {
+      finaleArenaRendern(spiele[0], null);
+      return;
+    }
+
+    const aktiveDuelle = spiele.filter((sp) => !sp.freilos && sp.teilnehmer && sp.teilnehmer.length <= 2).length;
+    liste.className = `live-spiele-liste${aktiveDuelle >= 4 ? ' kompakt-raster' : ''}`;
+
+    spiele.forEach((sp) => {
+      if (sp.freilos) {
+        const t1 = sp.teilnehmer[0] || { name: '-', emoji: '❓' };
+        const zeile = document.createElement('div');
+        zeile.className = 'live-freilos-zeile';
+        zeile.id = `live-spiel-${sp.id}`;
+        zeile.innerHTML = `
+          <span>✨ ${t1.emoji} ${escapeHtml(t1.name)}</span>
+          <span>Freilos · übt ohne Wertung</span>
+        `;
+        liste.appendChild(zeile);
+        return;
+      }
+
       if (sp.teilnehmer && sp.teilnehmer.length > 2) {
         const kasten = document.createElement('div');
         kasten.className = 'live-mehrspieler-kasten';
@@ -704,7 +1045,7 @@
       zeile.id = `live-spiel-${sp.id}`;
 
       const t1 = sp.teilnehmer[0] || { id: 't1', name: '-', emoji: '❓' };
-      const t2 = sp.teilnehmer[1] || (sp.freilos ? { id: 't2', name: 'Freilos', emoji: '✨' } : { id: 't2', name: '-', emoji: '❓' });
+      const t2 = sp.teilnehmer[1] || { id: 't2', name: '-', emoji: '❓' };
 
       const st1 = (sp.stand && sp.stand[t1.id]) || { richtig: 0, falsch: 0, index: 0 };
       const st2 = (sp.stand && sp.stand[t2.id]) || { richtig: 0, falsch: 0, index: 0 };
@@ -734,6 +1075,8 @@
       `;
       liste.appendChild(zeile);
     });
+
+    schnellsterAktualisieren();
   }
 
   function fortschrittAktualisieren(daten) {
@@ -762,6 +1105,47 @@
     const bFalsch = $(`#balken-${spiel}-${id}-falsch`);
     if (bRichtig) bRichtig.style.width = `${pRichtig}%`;
     if (bFalsch) bFalsch.style.width = `${pFalsch}%`;
+
+    // Beamer: aktuellen Stand & Aufgabe aktualisieren
+    if (rolle === 'leitung' || rolle === 'zuschauer') {
+      const eintrag = beamerStaende.get(id) || { id, spiel, name: '-', emoji: '👤', richtig: 0, falsch: 0, index: 0, fertig: false, zuletzt: 0, aufgabe: null };
+      if (richtig > eintrag.richtig) eintrag.zuletzt = Date.now();
+      if (typeof daten.letzteRichtig === 'boolean') {
+        const liste = finaleVerlauf.get(id) || [];
+        const schrittIdx = Math.max(0, (Number(index) || 1) - 1);
+        liste[schrittIdx] = daten.letzteRichtig;
+        finaleVerlauf.set(id, liste);
+      }
+      eintrag.richtig = richtig;
+      eintrag.falsch = falsch;
+      eintrag.index = index;
+      eintrag.fertig = Boolean(daten.fertig);
+      if ('aktuelleAufgabe' in daten) eintrag.aufgabe = daten.aktuelleAufgabe;
+      beamerStaende.set(id, eintrag);
+
+      const liveListe = $('#live-spiele-liste');
+      if (liveListe && liveListe.classList.contains('finale-arena')) {
+        const standEl = $(`#finale-stand-${id}`);
+        if (standEl) standEl.textContent = `✅ ${richtig} · ❌ ${falsch}`;
+        const fortEl = $(`#finale-fortschritt-${id}`);
+        if (fortEl) {
+          fortEl.innerHTML = finaleFortschrittHtml(id, eintrag, zielAnzahl, istZeitModus, finaleVerlauf.get(id));
+        }
+        const aufgEl = $(`#finale-aufgabe-${id}`);
+        if (aufgEl) {
+          aufgEl.innerHTML = eintrag.fertig ? '🏁 Fertig!' : (eintrag.aufgabe ? aufgabeHtml(eintrag.aufgabe) : '…');
+        }
+        const statusEl = $(`#finale-status-${id}`);
+        if (statusEl) {
+          statusEl.textContent = eintrag.fertig
+            ? 'Alle Aufgaben gelöst'
+            : (istZeitModus ? 'Zeit-Challenge' : `Aufgabe ${Math.min(index + 1, zielAnzahl)} von ${zielAnzahl}`);
+        }
+        if (typeof daten.letzteRichtig === 'boolean') finaleBlitz(id, daten.letzteRichtig);
+      } else {
+        schnellsterAktualisieren(id, daten.letzteRichtig);
+      }
+    }
 
     // Challenge-Anzeige am Handy aktualisieren
     if (rolle === 'kind' && meinTeilnehmer && istChallengeModeAktiv() && spiel === meinSpielId) {
@@ -833,14 +1217,16 @@
     if (!raster) return;
     raster.innerHTML = '';
 
-    (runde.spiele || []).forEach((sp, idx) => {
+    spieleSortieren(runde.spiele).forEach((sp, idx) => {
       const karte = document.createElement('div');
-      karte.className = 'duell-karte';
+      karte.className = `duell-karte${sp.freilos ? ' ist-freilos' : ''}`;
 
       const erg = sp.ergebnis || [];
       const titel = sp.typ === 'finale'
         ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
-        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>` : `<div class="grau klein">Spiel ${idx + 1}</div>`);
+        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>`
+          : sp.freilos ? '<div class="grau klein">Freilos</div>'
+            : `<div class="grau klein">Spiel ${idx + 1}</div>`);
 
       let html = titel;
       erg.forEach((e) => {
@@ -939,6 +1325,13 @@
   }
 
   function rundenendeRendern(daten) {
+    if (!aktuellerZustand) aktuellerZustand = { code: turnierCode };
+    aktuellerZustand.phase = 'auswertung';
+    if (daten && daten.runde) aktuellerZustand.runde = daten.runde;
+    if (daten && daten.teilnehmer) aktuellerZustand.teilnehmer = daten.teilnehmer;
+    if (daten && daten.ich) aktuellerZustand.ich = daten.ich;
+    aktuellerZustand.siegerGrund = (daten && daten.siegerGrund) || null;
+
     countdownStoppen();
     sperreAufheben();
     spielStaende.clear();
@@ -947,26 +1340,64 @@
     warteschlangeAktiv = false;
     entscheidungSendet = false;
     istEntscheidung = false;
-    if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
-    if (!aktuellerZustand) aktuellerZustand = { code: turnierCode };
-    aktuellerZustand.phase = 'auswertung';
-    if (daten && daten.runde) aktuellerZustand.runde = daten.runde;
-    if (daten && daten.teilnehmer) aktuellerZustand.teilnehmer = daten.teilnehmer;
-    if (daten && daten.ich) aktuellerZustand.ich = daten.ich;
-    aktuellerZustand.siegerGrund = (daten && daten.siegerGrund) || null;
+    meineAufgaben = [];
+    meinSpielId = null;
+    aufgabenIndex = 0;
 
     if (rolle === 'leitung' || rolle === 'zuschauer') {
+      beamerStaende.clear();
+      finaleVerlauf.clear();
+      finaleBlitzTimer.forEach((t) => clearTimeout(t));
+      finaleBlitzTimer.clear();
+      clearTimeout(schnellsterBlitzTimer);
+      const schnellster = $('#live-schnellster');
+      if (schnellster) schnellster.classList.add('versteckt');
+      if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
       zeigeScreen('screen-ergebnis');
       ergebnisRendern((daten && daten.runde) || (aktuellerZustand && aktuellerZustand.runde));
       // War vorher eine Entscheidung offen, ist der Knopf noch gesperrt
       const btn = $('#btn-naechste-runde');
       if (btn) btn.disabled = false;
     } else if (rolle === 'kind') {
-      zeigeScreen('screen-kind-ergebnis');
-      const ich = daten && daten.ich;
+      const ich = (daten && daten.ich) || (aktuellerZustand && aktuellerZustand.ich);
+      if (uebungsModus === 'ausgeschieden') return;
 
+      const warFreilosUebung = uebungsModus === 'freilos';
+      const geuebtR = uebungRichtig;
+      const geuebtF = uebungFalsch;
+      if (warFreilosUebung) uebungBeenden(false);
+      if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
+
+      const ergUebBtn = $('#btn-ergebnis-ueben');
+      if (ergUebBtn) ergUebBtn.classList.add('versteckt');
+
+      if (ich && ich.ausgang === 'zuschauer') {
+        zeigeScreen('screen-warten');
+        $('#warten-status').textContent = 'Runde beendet – du bist ausgeschieden und schaust zu.';
+        $('#warten-gegner-info').classList.add('versteckt');
+        const uebBtn = $('#btn-warten-ueben');
+        if (uebBtn) {
+          uebBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+          uebBtn.classList.remove('versteckt');
+        }
+        return;
+      }
+
+      zeigeScreen('screen-kind-ergebnis');
       if (ich) {
         const ausgang = ich.ausgang || (ich.weiter ? 'gewonnen' : 'verloren');
+        if (ausgang === 'freilos') {
+          $('#kind-ergebnis-emoji').textContent = '✨';
+          $('#kind-ergebnis-titel').textContent = 'Freilos!';
+          $('#kind-ergebnis-nachricht').textContent = 'Du bist automatisch eine Runde weiter!';
+          const detailsElem = $('#kind-ergebnis-details');
+          if (detailsElem) {
+            detailsElem.innerHTML = warFreilosUebung && (geuebtR + geuebtF > 0)
+              ? `<p>Ohne Wertung mitgerechnet: <strong>${geuebtR}</strong> richtig${geuebtF ? `, <strong>${geuebtF}</strong> Fehler` : ''}</p>`
+              : '<p class="grau klein">In der nächsten Runde rechnest du regulär mit.</p>';
+          }
+          return;
+        }
         if (ausgang === 'gewonnen') {
           $('#kind-ergebnis-emoji').textContent = '🎉';
           $('#kind-ergebnis-titel').textContent = 'Gewonnen!';
@@ -974,15 +1405,16 @@
         } else if (ausgang === 'gruppe') {
           $('#kind-ergebnis-emoji').textContent = '👏';
           $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
-          $('#kind-ergebnis-nachricht').textContent = `Platz ${ich.platz || '-'} in deiner Gruppe – ${ich.punkte || 0} Punkte`;
+          $('#kind-ergebnis-nachricht').textContent = `Platz ${ich.spielPlatz || ich.platz || '-'} in deiner Gruppe – ${ich.punkte || 0} Punkte`;
         } else if (ausgang === 'liga') {
           $('#kind-ergebnis-emoji').textContent = '👏';
           $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
-          $('#kind-ergebnis-nachricht').textContent = `Runde abgeschlossen! Platz ${ich.platz || '-'}`;
+          $('#kind-ergebnis-nachricht').textContent = `Runde abgeschlossen! Platz ${ich.spielPlatz || ich.platz || '-'}`;
         } else {
           $('#kind-ergebnis-emoji').textContent = '👏';
           $('#kind-ergebnis-titel').textContent = 'Stark gekämpft!';
           $('#kind-ergebnis-nachricht').textContent = 'Du scheidest aus und schaust jetzt zu.';
+          if (ergUebBtn) ergUebBtn.classList.remove('versteckt');
         }
         kindErgebnisDetailsRendern(ich);
       }
@@ -993,17 +1425,33 @@
     countdownStoppen();
     sperreAufheben();
     spielStaende.clear();
+    beamerStaende.clear();
+    finaleVerlauf.clear();
+    finaleBlitzTimer.forEach((t) => clearTimeout(t));
+    finaleBlitzTimer.clear();
+    clearTimeout(schnellsterBlitzTimer);
     challengeAnzeigeVerstecken();
     antwortWarteschlange = [];
     warteschlangeAktiv = false;
     entscheidungSendet = false;
     istEntscheidung = false;
+    meineAufgaben = [];
+    meinSpielId = null;
+    aufgabenIndex = 0;
+    if (uebungsModus) uebungBeenden(false);
     if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
     if (!aktuellerZustand) aktuellerZustand = { code: turnierCode };
     aktuellerZustand.phase = 'ende';
     if (daten && daten.teilnehmer) aktuellerZustand.teilnehmer = daten.teilnehmer;
     if (daten && daten.ich) aktuellerZustand.ich = daten.ich;
     aktuellerZustand.siegerGrund = (daten && daten.siegerGrund) || null;
+
+    const schnellster = $('#live-schnellster');
+    if (schnellster) schnellster.classList.add('versteckt');
+    const ergUebBtn = $('#btn-ergebnis-ueben');
+    if (ergUebBtn) ergUebBtn.classList.add('versteckt');
+    const wartUebBtn = $('#btn-warten-ueben');
+    if (wartUebBtn) wartUebBtn.classList.add('versteckt');
 
     if (rolle === 'leitung' || rolle === 'zuschauer') {
       zeigeScreen('screen-siegerehrung');
@@ -1192,9 +1640,95 @@
 
     gegnerBadgeVorbereiten();
     challengeVorbereiten();
+    const uebBtn = $('#btn-uebung-beenden');
+    if (uebBtn) uebBtn.classList.toggle('versteckt', !uebungsModus);
+  }
+
+  function uebungNaechsteAufgabe() {
+    if (!uebungsModus || !uebungsGen) return;
+    uebungsAufgabe = uebungsGen();
+    aktuelleEingabe = '';
+    const t = Aufgaben.teile(uebungsAufgabe);
+    const luecke = `<span class="luecke" id="luecke">${aktuelleEingabe}</span>`;
+    const zahl = (n, mitKlammer = false) => (n === null ? luecke : Aufgaben.zahlText(n, mitKlammer));
+    const aufgEl = $('#aufgabe');
+    if (aufgEl) {
+      aufgEl.innerHTML = `${zahl(t.a, false)} ${t.zeichen} ${zahl(t.b, true)} = ${zahl(t.c, false)}`;
+    }
+    eingabeAnzeigen();
+    zaehlerAktualisieren();
+  }
+
+  function uebungStarten(grund, startUm = null, dauerMs = null) {
+    if (typeof Aufgaben === 'undefined' || !Aufgaben.erzeuger) return;
+    countdownStoppen();
+    uebungsModus = grund; // 'freilos' | 'ausgeschieden'
+    const einst = (aktuellerZustand && aktuellerZustand.einstellungen) || {};
+    uebungsGen = Aufgaben.erzeuger({
+      ops: Array.isArray(einst.ops) && einst.ops.length ? einst.ops : ['+'],
+      raum: Number(einst.raum) || 10,
+      negativ: Boolean(einst.negativ),
+      einsetzen: Boolean(einst.einsetzen),
+    });
+    uebungRichtig = 0;
+    uebungFalsch = 0;
+    uebungsAufgabe = null;
+
+    rechnenVorbereiten();
+    const fort = $('#fortschritt');
+    if (fort) {
+      fort.innerHTML = grund === 'freilos'
+        ? '<span class="uebung-hinweis">✨ Freilos · Üben (ohne Wertung)</span>'
+        : '<span class="uebung-hinweis">🏋️ Übungsmodus · ohne Wertung</span>';
+    }
+    const badge = $('#turnier-gegner-badge');
+    if (badge) badge.textContent = '';
+    challengeAnzeigeVerstecken();
+    const btnUeberspringen = $('#ueberspringen');
+    if (btnUeberspringen) {
+      btnUeberspringen.classList.remove('unsichtbar');
+      btnUeberspringen.disabled = false;
+    }
+
+    zeigeScreen('screen-rechnen');
+    uebungNaechsteAufgabe();
+
+    if (grund === 'freilos' && startUm && dauerMs) {
+      rundenUhrStarten(startUm, dauerMs);
+    } else {
+      if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
+      const uhr = $('#uhr');
+      if (uhr) uhr.textContent = '∞';
+    }
+  }
+
+  function uebungBeenden(zuWarten = true) {
+    uebungsModus = false;
+    uebungsGen = null;
+    uebungsAufgabe = null;
+    const uebBtn = $('#btn-uebung-beenden');
+    if (uebBtn) uebBtn.classList.add('versteckt');
+    if (rundenLiveTimer) { clearInterval(rundenLiveTimer); rundenLiveTimer = null; }
+    if (zuWarten) {
+      zeigeScreen('screen-warten');
+      const istAusgeschieden = aktuellerZustand && aktuellerZustand.ich && !aktuellerZustand.ich.aktiv;
+      if (istAusgeschieden) {
+        $('#warten-status').textContent = 'Du bist ausgeschieden und schaust zu.';
+        $('#warten-gegner-info').classList.add('versteckt');
+        const wBtn = $('#btn-warten-ueben');
+        if (wBtn) {
+          wBtn.textContent = '🏋️ Weiterüben (ohne Wertung)';
+          wBtn.classList.remove('versteckt');
+        }
+      } else {
+        $('#warten-status').textContent = 'Warte auf den Start durch die Lehrkraft …';
+        if (aktuellerZustand && aktuellerZustand.runde) kindGegnerInfoRendern(aktuellerZustand.runde);
+      }
+    }
   }
 
   function rechnenStarten(startUm, dauerMs) {
+    if (uebungsModus) uebungBeenden(false);
     countdownStoppen();
     rechnenVorbereiten();
     zeigeScreen('screen-rechnen');
@@ -1205,7 +1739,9 @@
   function zaehlerAktualisieren() {
     const el = $('#zaehler');
     if (!el || tastaturGesperrt) return;
-    if (istEntscheidung) {
+    if (uebungsModus) {
+      el.textContent = `✅ ${uebungRichtig}   ❌ ${uebungFalsch}`;
+    } else if (istEntscheidung) {
       el.textContent = '⚡ Entscheidung – wer zuerst richtig rechnet, gewinnt!';
     } else if (istZeitModusAktiv()) {
       el.textContent = `✅ ${meinRichtig}   ❌ ${meinFalsch}`;
@@ -1216,6 +1752,7 @@
   }
 
   function aufgabeZeigen() {
+    if (uebungsModus) { uebungNaechsteAufgabe(); return; }
     const zeitModus = istZeitModusAktiv();
     if (!istEntscheidung && !zeitModus && aufgabenIndex >= rundeAufgabenAnzahl) {
       zeigeScreen('screen-warten');
@@ -1273,6 +1810,24 @@
     if (!screen || !screen.classList.contains('aktiv')) return;
     if (istEntscheidung && entscheidungSendet) return;
 
+    if (uebungsModus) {
+      if (!uebungsAufgabe) return;
+      aktuelleEingabe += String(z);
+      eingabeAnzeigen();
+      if (typeof Ton !== 'undefined') Ton.klick();
+      const zielStellen = String(Math.abs(uebungsAufgabe.loesung)).length;
+      if (aktuelleEingabe.replace('-', '').length >= zielStellen) {
+        const roh = Number(aktuelleEingabe);
+        const wert = roh === 0 ? 0 : roh;
+        const ok = wert === uebungsAufgabe.loesung;
+        if (ok) { uebungRichtig++; if (typeof Ton !== 'undefined') Ton.richtig(); }
+        else { uebungFalsch++; if (typeof Ton !== 'undefined') Ton.falsch(); }
+        blitz(ok);
+        uebungNaechsteAufgabe();
+      }
+      return;
+    }
+
     const auf = meineAufgaben[aufgabenIndex];
     if (!auf) return;
 
@@ -1306,6 +1861,18 @@
     if (tastaturGesperrt || istEntscheidung) return;
     const screen = $('#screen-rechnen');
     if (!screen || !screen.classList.contains('aktiv')) return;
+
+    if (uebungsModus) {
+      if (!uebungsAufgabe) return;
+      aktuelleEingabe = '';
+      eingabeAnzeigen();
+      uebungFalsch++;
+      if (typeof Ton !== 'undefined') Ton.falsch();
+      blitz(false);
+      uebungNaechsteAufgabe();
+      return;
+    }
+
     const auf = meineAufgaben[aufgabenIndex];
     if (!auf) return;
 
@@ -1633,11 +2200,28 @@
     countdownStoppen();
     sperreAufheben();
     spielStaende.clear();
+    beamerStaende.clear();
+    finaleVerlauf.clear();
+    finaleBlitzTimer.forEach((t) => clearTimeout(t));
+    finaleBlitzTimer.clear();
+    clearTimeout(schnellsterBlitzTimer);
     challengeAnzeigeVerstecken();
     antwortWarteschlange = [];
     warteschlangeAktiv = false;
     entscheidungSendet = false;
     istEntscheidung = false;
+    uebungsModus = false;
+    uebungsGen = null;
+    uebungsAufgabe = null;
+
+    const schnellster = $('#live-schnellster');
+    if (schnellster) schnellster.classList.add('versteckt');
+    const wartUeb = $('#btn-warten-ueben');
+    if (wartUeb) wartUeb.classList.add('versteckt');
+    const ergUeb = $('#btn-ergebnis-ueben');
+    if (ergUeb) ergUeb.classList.add('versteckt');
+    const uebBeenden = $('#btn-uebung-beenden');
+    if (uebBeenden) uebBeenden.classList.add('versteckt');
 
     const offlineBalken = $('#offline-balken');
     if (offlineBalken) offlineBalken.classList.add('versteckt');
@@ -1923,7 +2507,40 @@
 
     $('#btn-kind-weiter').addEventListener('click', () => {
       zeigeScreen('screen-warten');
+      $('#warten-gegner-info').classList.add('versteckt');
+      const ergUeb = $('#btn-ergebnis-ueben');
+      if (ergUeb && !ergUeb.classList.contains('versteckt')) {
+        $('#warten-status').textContent = 'Du bist ausgeschieden und schaust zu.';
+        const wartUeb = $('#btn-warten-ueben');
+        if (wartUeb) {
+          wartUeb.textContent = '🏋️ Weiterüben (ohne Wertung)';
+          wartUeb.classList.remove('versteckt');
+        }
+      } else {
+        $('#warten-status').textContent = 'Warte auf die nächste Runde …';
+        const wartUeb = $('#btn-warten-ueben');
+        if (wartUeb) wartUeb.classList.add('versteckt');
+      }
     });
+
+    const btnWartenUeben = $('#btn-warten-ueben');
+    if (btnWartenUeben) {
+      btnWartenUeben.addEventListener('click', () => {
+        const sp = meinAktuellesSpiel(aktuellerZustand && aktuellerZustand.runde);
+        const grund = sp && sp.freilos ? 'freilos' : 'ausgeschieden';
+        const istLaeuft = aktuellerZustand && aktuellerZustand.phase === 'laeuft';
+        const r = aktuellerZustand && aktuellerZustand.runde;
+        uebungStarten(grund, istLaeuft && r ? r.start : null, istLaeuft && r ? r.dauerMs : null);
+      });
+    }
+    const btnErgebnisUeben = $('#btn-ergebnis-ueben');
+    if (btnErgebnisUeben) {
+      btnErgebnisUeben.addEventListener('click', () => uebungStarten('ausgeschieden'));
+    }
+    const btnUebungBeenden = $('#btn-uebung-beenden');
+    if (btnUebungBeenden) {
+      btnUebungBeenden.addEventListener('click', () => uebungBeenden(true));
+    }
 
     async function mitCodeWeiter() {
       const codeInput = $('#start-code-eingabe');

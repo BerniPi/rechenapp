@@ -1487,11 +1487,68 @@ pruefe('Tdot: Pause, Berechtigung, Löschen und Station beenden', () => {
 
     pruefe(`Turnier: fortschritt SSE bei challengeMode=${challengeMode}`, () => {
       assert.strictEqual(st, 200);
-      assert(logLeitung.some((m) => m.includes('event: fortschritt')), 'Leitung muss fortschritt immer erhalten');
-      const k2BekamFortschritt = logK2.some((m) => m.includes('event: fortschritt'));
-      assert.strictEqual(k2BekamFortschritt, challengeMode);
+      const leitungFortschritt = logLeitung.find((m) => m.includes('event: fortschritt'));
+      assert(leitungFortschritt, 'Leitung muss fortschritt immer erhalten');
+      const lDaten = JSON.parse(/data: (.*)/.exec(leitungFortschritt)[1]);
+      assert.strictEqual(lDaten.letzteRichtig, true);
+      assert(lDaten.aktuelleAufgabe && lDaten.aktuelleAufgabe.loesung === undefined, 'Beamer bekommt nächste Aufgabe ohne Lösung');
+      const k2Fortschritt = logK2.find((m) => m.includes('event: fortschritt'));
+      assert.strictEqual(Boolean(k2Fortschritt), challengeMode);
+      if (k2Fortschritt) {
+        const kDaten = JSON.parse(/data: (.*)/.exec(k2Fortschritt)[1]);
+        assert.strictEqual(kDaten.aktuelleAufgabe, undefined);
+        assert.strictEqual(kDaten.letzteRichtig, undefined);
+      }
     });
   }
+
+  pruefe('Turnier: rundenendeSenden meldet ausgang=freilos und ausgang=zuschauer korrekt', () => {
+    const { code, leitung, turnier: t } = Turnier.anlegen({
+      titel: 'KO-Freilos-Zuschauer',
+      einstellungen: { format: 'ko', anzahl: 5 },
+    });
+    const kinder = Array.from({ length: 5 }, (_, i) => Turnier.beitreten(code, { name: `K_${i + 1}`, emoji: H.EMOJIS[i] }));
+    const post = Object.fromEntries(kinder.map((k) => [k.id, []]));
+    TurnierRouten.verbindungen.set(code, new Set(
+      kinder.map((k) => ({ res: { write: (m) => post[k.id].push(m) }, rolle: 'kind', schluessel: k.schluessel, teilnehmerId: k.id })),
+    ));
+    const letztesRundenende = (id) => {
+      const treffer = post[id].filter((m) => m.includes('event: rundenende'));
+      return JSON.parse(/data: (.*)/.exec(treffer[treffer.length - 1])[1]);
+    };
+
+    Turnier.starten(t, leitung);
+    const freilosSpiel = t.runden[0].spiele.find((sp) => sp.freilos);
+    const freilosId = freilosSpiel.teilnehmer[0];
+    const duellSpiel = t.runden[0].spiele.find((sp) => !sp.freilos);
+    const gewinnerId = duellSpiel.teilnehmer[0];
+    const verliererId = duellSpiel.teilnehmer[1];
+
+    Turnier.rundeStarten(t, leitung, 1000);
+    Turnier.rundeAktivieren(t, 4000);
+    const gTn = kinder.find((k) => k.id === gewinnerId);
+    duellSpiel.aufgaben.forEach((aufg, i) => {
+      Turnier.antworten(t, gTn.schluessel, { spiel: duellSpiel.id, index: i, wert: aufg.loesung }, 4100 + i * 10);
+    });
+    TurnierRouten.rundenendeSenden(t, leitung);
+
+    const r1Freilos = letztesRundenende(freilosId);
+    assert.strictEqual(r1Freilos.ich.ausgang, 'freilos');
+    assert.strictEqual(r1Freilos.ich.hatGespielt, false);
+    const r1Verlierer = letztesRundenende(verliererId);
+    assert.strictEqual(r1Verlierer.ich.ausgang, 'verloren');
+    assert.strictEqual(r1Verlierer.ich.hatGespielt, true);
+
+    Turnier.naechste(t, leitung);
+    Turnier.rundeStarten(t, leitung, 10000);
+    Turnier.rundeAktivieren(t, 13000);
+    TurnierRouten.rundenendeSenden(t, leitung);
+
+    const r2Zuschauer = letztesRundenende(verliererId);
+    assert.strictEqual(r2Zuschauer.ich.ausgang, 'zuschauer');
+    assert.strictEqual(r2Zuschauer.ich.hatGespielt, false);
+    TurnierRouten.verbindungen.delete(code);
+  });
 
   const h = await H.pwHash('geheim123');
   pruefe('Passwort-Hash', () => assert(/^scrypt\$[\w-]+\$[\w-]+$/.test(h) && !h.includes('geheim123')));

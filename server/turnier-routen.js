@@ -56,6 +56,17 @@ function timerLoeschen(code) {
   }
 }
 
+function entscheidungAufgabenFuer(runde) {
+  const map = {};
+  if (!runde || !Array.isArray(runde.spiele)) return map;
+  for (const sp of runde.spiele) {
+    if (sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung && sp.entscheidung.aufgabe) {
+      map[sp.id] = Turnier.aufgabenFuerKind(sp.entscheidung.aufgabe);
+    }
+  }
+  return map;
+}
+
 // Rundenende an alle Verbindungen senden
 function rundenendeSenden(t, leitungSchluessel) {
   timerLoeschen(t.code);
@@ -83,6 +94,7 @@ function rundenendeSenden(t, leitungSchluessel) {
     eTimer.unref();
     timerMap.set(t.code, { entscheidungTimer: eTimer });
 
+    const entscheidungAufgaben = entscheidungAufgabenFuer(runde);
     const pool = verbindungen.get(t.code);
     if (pool) {
       for (const c of pool) {
@@ -103,6 +115,7 @@ function rundenendeSenden(t, leitungSchluessel) {
           phase: t.phase,
           runde: rundeFuerAnzeige(t, c),
           teilnehmer: teilnehmerListe(t),
+          ...(c.rolle === 'leitung' || c.rolle === 'zuschauer' ? { entscheidungAufgaben } : {}),
         };
         sseSenden(c.res, 'entscheidung_beamer', payload);
       }
@@ -126,20 +139,23 @@ function rundenendeSenden(t, leitungSchluessel) {
           const meinErg = sp && sp.ergebnis && sp.ergebnis.find((e) => e.id === c.teilnehmerId);
 
           let ausgang = 'verloren';
-          if (runde.stufe === 'liga') {
-            ausgang = 'liga';
-          } else if (runde.stufe === 'gruppe') {
-            ausgang = 'gruppe';
-          } else if (meinErg && meinErg.platz === 1) {
-            ausgang = 'gewonnen';
+          let hatGespielt = false;
+          if (!sp) {
+            ausgang = 'zuschauer';
+          } else if (sp.freilos) {
+            ausgang = 'freilos';
           } else {
-            ausgang = 'verloren';
+            hatGespielt = true;
+            if (runde.stufe === 'liga') ausgang = 'liga';
+            else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
+            else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
           }
 
           payload.ich = {
             platz: meinErg ? meinErg.platz : null,
             weiter: tn.aktiv,
             ausgang,
+            hatGespielt,
             richtig: meinErg ? meinErg.richtig : 0,
             falsch: meinErg ? meinErg.falsch : 0,
             zeit: meinErg ? meinErg.zeit : 0,
@@ -220,6 +236,18 @@ function rundeFuerAnzeige(t, conn) {
       basis.meineAufgaben = (sp.aufgaben || []).map(Turnier.aufgabenFuerKind);
     }
 
+    // Beamer (Leitung/Zuschauer) sieht die aktuelle Aufgabe je Spieler ohne Lösung
+    if (conn && (conn.rolle === 'leitung' || conn.rolle === 'zuschauer') && !sp.freilos && Array.isArray(sp.aufgaben)) {
+      const aktuelleAufgaben = {};
+      for (const id of sp.teilnehmer) {
+        const st = sp.stand && sp.stand[id];
+        const idx = st ? st.index : 0;
+        const aufg = sp.aufgaben[idx];
+        aktuelleAufgaben[id] = (st && st.fertigUm) || !aufg ? null : Turnier.aufgabenFuerKind(aufg);
+      }
+      basis.aktuelleAufgaben = aktuelleAufgaben;
+    }
+
     return basis;
   });
 
@@ -247,6 +275,9 @@ function zustandFuer(t, conn) {
     baum: t.baum,
     siegerGrund: t.siegerGrund || null,
   };
+  if (t.phase === 'entscheidung' && conn && (conn.rolle === 'leitung' || conn.rolle === 'zuschauer')) {
+    daten.entscheidungAufgaben = entscheidungAufgabenFuer(t.runden[t.aktuelleRundeNr - 1]);
+  }
 
   if (conn.rolle === 'kind') {
     const tn = t.teilnehmer.get(conn.teilnehmerId);
@@ -267,16 +298,24 @@ function zustandFuer(t, conn) {
         fertig: Boolean(st && st.fertigUm),
       };
 
-      if (t.phase === 'auswertung' && sp && sp.ergebnis) {
-        const meinErg = sp.ergebnis.find((e) => e.id === conn.teilnehmerId);
+      if (t.phase === 'auswertung') {
+        const meinErg = sp && sp.ergebnis && sp.ergebnis.find((e) => e.id === conn.teilnehmerId);
         let ausgang = 'verloren';
-        if (runde.stufe === 'liga') ausgang = 'liga';
-        else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
-        else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
-        else ausgang = 'verloren';
+        let hatGespielt = false;
+        if (!sp) {
+          ausgang = 'zuschauer';
+        } else if (sp.freilos) {
+          ausgang = 'freilos';
+        } else {
+          hatGespielt = true;
+          if (runde.stufe === 'liga') ausgang = 'liga';
+          else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
+          else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
+        }
         daten.ich.ausgang = ausgang;
+        daten.ich.hatGespielt = hatGespielt;
         daten.ich.spielPlatz = meinErg ? meinErg.platz : null;
-        daten.ich.siegerGrund = sp.siegerGrund || null;
+        daten.ich.siegerGrund = (sp && sp.siegerGrund) || null;
         if (meinErg) {
           daten.ich.richtig = meinErg.richtig;
           daten.ich.falsch = meinErg.falsch;
@@ -644,6 +683,11 @@ async function anfrage(req, res, url) {
 
       if (t.phase === 'entscheidung' || ergebnis.entscheidungGewonnen || ergebnis.aufgabeNeu) {
         if (ergebnis.richtig && ergebnis.entscheidungBeendet) {
+          senden(t.code, 'entscheidung_fortschritt', {
+            spiel: b.spiel,
+            id: tn.id,
+            richtig: true,
+          }, (c) => c.rolle === 'leitung' || c.rolle === 'zuschauer');
           rundenendeSenden(t);
         } else if (!ergebnis.richtig && ergebnis.aufgabeNeu) {
           const runde = t.runden[t.aktuelleRundeNr - 1];
@@ -654,6 +698,13 @@ async function anfrage(req, res, url) {
               aufgabe: ergebnis.aufgabeNeu,
               nachricht: 'Entscheidung! Wer zuerst richtig rechnet, gewinnt',
             }, (c) => spiel.teilnehmer.includes(c.teilnehmerId));
+            senden(t.code, 'entscheidung_fortschritt', {
+              spiel: b.spiel,
+              id: tn.id,
+              richtig: false,
+              sperreSek: ergebnis.restSek || 3,
+              aufgabe: ergebnis.aufgabeNeu,
+            }, (c) => c.rolle === 'leitung' || c.rolle === 'zuschauer');
           }
         }
         return H.json(res, 200, ergebnis);
@@ -673,10 +724,18 @@ async function anfrage(req, res, url) {
             falsch: st ? st.falsch : 0,
             fertig: Boolean(st && st.fertigUm),
           };
+          const beamerPayload = {
+            ...fortschrittPayload,
+            letzteRichtig: Boolean(ergebnis.richtig),
+            aktuelleAufgabe: (!st || !st.fertigUm) && ergebnis.naechste ? ergebnis.naechste : null,
+          };
 
-          senden(t.code, 'fortschritt', fortschrittPayload, (c) => (
-            c.rolle === 'leitung' || c.rolle === 'zuschauer' || (t.einstellungen.challengeMode && spiel.teilnehmer.includes(c.teilnehmerId))
-          ));
+          senden(t.code, 'fortschritt', beamerPayload, (c) => c.rolle === 'leitung' || c.rolle === 'zuschauer');
+          if (t.einstellungen.challengeMode) {
+            senden(t.code, 'fortschritt', fortschrittPayload, (c) => (
+              c.rolle !== 'leitung' && c.rolle !== 'zuschauer' && spiel.teilnehmer.includes(c.teilnehmerId)
+            ));
+          }
         }
 
       }

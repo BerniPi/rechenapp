@@ -224,6 +224,15 @@
           <div id="countdown-zahl" class="countdown-zahl">3</div>
         </div>
 
+        <div id="live-schnellster" class="live-schnellster versteckt">
+          <div class="live-schnellster-kopf">
+            <span class="live-schnellster-label">⚡ Schnellster</span>
+            <span id="live-schnellster-spieler" class="live-schnellster-spieler"></span>
+            <span id="live-schnellster-stand" class="live-schnellster-stand"></span>
+          </div>
+          <div id="live-schnellster-aufgabe" class="live-schnellster-aufgabe"></div>
+        </div>
+
         <div id="live-spiele-liste" class="live-spiele-liste">
           <!-- Fortschrittsbalken pro Duell oder Sprint-Rennbahn -->
         </div>
@@ -338,6 +347,7 @@
           <div id="warten-gegner-info" class="gegner-box versteckt"></div>
         </div>
         <p id="warten-zaehler" class="grau klein mt-2">Du bist dabei!</p>
+        <button id="btn-warten-ueben" class="knopf blau mt-2 versteckt">🏋️ Weiterüben (ohne Wertung)</button>
         <button class="knopf klein grau mt-2 btn-kind-verlassen">Turnier verlassen</button>
       </div>
     </section>
@@ -345,7 +355,10 @@
     <!-- ============ KIND: RECHNEN ============ -->
     <section id="screen-rechnen" class="screen">
       <header class="kopf runde-kopf">
-        <div id="turnier-gegner-badge" class="gegner-badge" aria-live="polite"></div>
+        <div class="runde-kopf-links">
+          <button id="btn-uebung-beenden" class="rund klein versteckt" title="Üben beenden" aria-label="Üben beenden">⬅</button>
+          <div id="turnier-gegner-badge" class="gegner-badge" aria-live="polite"></div>
+        </div>
         <div id="fortschritt" class="fortschritt"></div>
         <div id="uhr" class="uhr">0:00</div>
       </header>
@@ -375,6 +388,7 @@
 
         <div id="kind-ergebnis-details" class="status-kasten mt-2"></div>
 
+        <button id="btn-ergebnis-ueben" class="knopf blau mt-2 versteckt">🏋️ Weiterüben (ohne Wertung)</button>
         <button id="btn-kind-weiter" class="knopf gruen mt-2">Zum Wartebereich ➔</button>
         <button class="knopf klein grau mt-2 btn-kind-verlassen">Turnier verlassen</button>
       </div>
