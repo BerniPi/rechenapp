@@ -474,14 +474,14 @@ button {
 }
 .benutzer-karte:active { transform: translateY(3px); }
 .benutzer-karte .name { font-size: 22px; font-weight: 800; overflow-wrap: anywhere; }
-.benutzer-karte .weg {
+.benutzer-karte .bearbeiten-zeichen {
   position: absolute; top: -8px; right: -8px;
   width: 38px; height: 38px; line-height: 38px;
   border-radius: 50%;
-  background: var(--rot); color: #fff;
+  background: var(--blau); color: #fff;
   font-size: 18px; font-weight: 900;
 }
-.benutzer-liste.loeschen .benutzer-karte { animation: wackeln .3s infinite alternate; }
+.benutzer-liste.bearbeiten .benutzer-karte { animation: wackeln .3s infinite alternate; }
 @keyframes wackeln { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
 
 .avatar {
@@ -680,4 +680,8 @@ body.bgbb-modus .schul-leiste {
   width: 28px;
   height: 28px;
   object-fit: contain;
+}
+body.bgbb-modus .eltern-nur,
+#eltern.ohne-eltern .eltern-nur {
+  display: none !important;
 }

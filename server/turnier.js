@@ -1,4 +1,4 @@
-// Turniermodus für RechenArena: reine Spiellogik ohne HTTP.
+// Turniermodus für Rechenarena: reine Spiellogik ohne HTTP.
 // Hält den Zustand aller aktiven Turniere im Arbeitsspeicher (Map).
 const crypto = require('node:crypto');
 const H = require('./hilfe.js');

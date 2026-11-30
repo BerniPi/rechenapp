@@ -127,7 +127,7 @@ const Online = {
   wartet(d) {
     if (!d.online) return 0;
     const w = d.online.warte;
-    return Object.keys(w.rekorde).length + w.runden.length + (w.sterne || []).length;
+    return Object.keys(w.rekorde).length + w.runden.length + (w.sterne || []).length + (w.profil ? 1 : 0);
   },
 
   // Stand vom Server übernehmen: bessere Rekorde, Sterne = Kontostand + was hier noch nicht gesendet ist
@@ -152,6 +152,32 @@ const Online = {
     if (this.laeuft.has(id)) return;
     this.laeuft.add(id);
     try {
+      const start = this.daten(id);
+      const so = start && start.online;
+      if (so && so.status === 'ok' && so.warte && so.warte.profil) {
+        let pr;
+        try {
+          pr = await this.anfrage(so.server, 'PATCH', 'ich', { body: so.warte.profil, schluessel: so.schluessel });
+        } catch (e) { return; }
+        const pneu = this.daten(id);
+        if (!pneu || !pneu.online || pneu.online.schluessel !== so.schluessel) return;
+        if (pr.status === 401 || pr.status === 403) {
+          pneu.online.status = pr.status === 403 ? 'gesperrt' : 'ungueltig';
+          this.speichern(id, pneu);
+          return;
+        }
+        if (pr.status === 200 && pr.j) {
+          pneu.online.name = pr.j.name || pneu.online.name;
+          pneu.online.emoji = pr.j.emoji || pneu.online.emoji;
+          delete pneu.online.warte.profil;
+          this.speichern(id, pneu);
+        } else if (pr.status === 400) {
+          delete pneu.online.warte.profil;
+          this.speichern(id, pneu);
+        } else {
+          return;
+        }
+      }
       for (let runde = 0; runde < 20; runde++) {
         const d = this.daten(id);
         const o = d && d.online;
@@ -180,8 +206,19 @@ const Online = {
           return;
         }
         if (r.status !== 200) return;
+        const altName = neu.online.name;
+        const altEmoji = neu.online.emoji;
         // Name und Gruppe kann der Admin geändert haben
         if (r.j) Object.assign(neu.online, { name: r.j.name || neu.online.name, emoji: r.j.emoji || neu.online.emoji, gruppe: r.j.gruppe || null });
+        if (r.j && !neu.online.warte.profil && typeof Speicher !== 'undefined' && Speicher.benutzer) {
+          const u = Speicher.benutzer.liste.find((x) => x.id === id);
+          if (u) {
+            const neuerName = r.j.name && r.j.name !== altName ? r.j.name : undefined;
+            const neuesBild = r.j.emoji && r.j.emoji !== altEmoji && (!u.bild || u.bild.art !== 'foto')
+              ? { art: 'emoji', wert: r.j.emoji } : undefined;
+            if (neuerName !== undefined || neuesBild !== undefined) Speicher.benutzerAendern(id, neuerName, neuesBild);
+          }
+        }
         const w = neu.online.warte;
         rekorde.forEach((x) => { if (w.rekorde[x.key] && w.rekorde[x.key].datum === x.datum) delete w.rekorde[x.key]; });
         const weg = new Set(runden.map((x) => x.clientId));
@@ -219,8 +256,56 @@ const Online = {
 
   async aendern(d, name, emoji) {
     const o = d.online;
-    const j = await this.muss(o.server, 'PATCH', 'ich', { body: { name, emoji }, schluessel: o.schluessel });
+    const body = {};
+    if (name !== undefined) body.name = name;
+    if (emoji !== undefined) body.emoji = emoji;
+    const j = await this.muss(o.server, 'PATCH', 'ich', { body, schluessel: o.schluessel });
     o.name = j.name;
     o.emoji = j.emoji;
+    if (o.warte) delete o.warte.profil;
+  },
+
+  // Spitzname und/oder Emoji für einen Spieler ändern – offline-sicher über die Warteschlange
+  async profilAendern(id, name, emoji) {
+    const d = this.daten(id);
+    const o = d && d.online;
+    if (!o || o.status !== 'ok') return false;
+    const body = {};
+    if (name !== undefined) body.name = name;
+    if (emoji !== undefined) body.emoji = emoji;
+    if (!Object.keys(body).length) return false;
+    const vormerken = () => {
+      const neu = this.daten(id);
+      if (!neu || !neu.online || neu.online.schluessel !== o.schluessel) return;
+      if (body.name !== undefined) neu.online.name = body.name;
+      if (body.emoji !== undefined) neu.online.emoji = body.emoji;
+      if (!neu.online.warte) neu.online.warte = { rekorde: {}, runden: [], sterne: [] };
+      neu.online.warte.profil = { ...(neu.online.warte.profil || {}), ...body };
+      this.speichern(id, neu);
+    };
+    let r;
+    try {
+      r = await this.anfrage(o.server, 'PATCH', 'ich', { body, schluessel: o.schluessel });
+    } catch (e) {
+      vormerken();
+      return false;
+    }
+    if (r.status === 400) throw new Error((r.j && r.j.fehler) || 'Ungültige Eingabe');
+    const neu = this.daten(id);
+    if (!neu || !neu.online || neu.online.schluessel !== o.schluessel) return false;
+    if (r.status === 401 || r.status === 403) {
+      neu.online.status = r.status === 403 ? 'gesperrt' : 'ungueltig';
+      this.speichern(id, neu);
+      return false;
+    }
+    if (r.status !== 200 || !r.j) {
+      vormerken();
+      return false;
+    }
+    neu.online.name = r.j.name;
+    neu.online.emoji = r.j.emoji;
+    if (neu.online.warte) delete neu.online.warte.profil;
+    this.speichern(id, neu);
+    return true;
   },
 };

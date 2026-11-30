@@ -1,11 +1,11 @@
-# Rechenheld
+# Rechenarena
 
 Rechen-Trainer für die Volksschule als Web-App (PWA) – ohne Build-Schritt, reines HTML/CSS/JS.
 
 - **Tippen**: Aufgabe sehen, Ergebnis auf der Bildschirmtastatur tippen. Bewertet wird, sobald so viele Ziffern getippt sind, wie das Ergebnis Stellen hat; „⌫ Zurück" löscht die letzte Ziffer, „Überspringen" zählt als falsch.
 - **Sprechen**: Aufgabe wird vorgelesen, das Kind sagt das Ergebnis. Erkennung wahlweise mit **Vosk** (offline im Browser, nur Zahlwörter 0–100 erlaubt – Standard) oder der Google-Erkennung von Chrome (braucht Internet). Umschalten im Eltern-Bereich. Mikrofon braucht HTTPS.
 - **Spielarten**: Aufgaben auf Zeit (5–50 Aufgaben) oder Zeit-Challenge (1–10 Minuten). Rekorde gibt es bei 10/20 Aufgaben und 1/5 Minuten.
-- **Spieler**: Beim Start Spieler wählen, anlegen (Name + Foto oder Bild) oder löschen. Alles wird pro Spieler gespeichert; die Bestenliste vergleicht alle Spieler auf dem Gerät.
+- **Spieler**: Beim Start Spieler wählen, anlegen (Name + Foto oder Bild), bearbeiten (Name oder Bild ändern) oder löschen. Alles wird pro Spieler gespeichert; die Bestenliste vergleicht alle Spieler auf dem Gerät.
 - Übungen nach Klassen: 1. Klasse Plus/Minus bis 10 und bis 20 (ohne/mit Zehnerübergang), 2. Klasse Zehner, Plus/Minus bis 100 (ohne/mit Übergang), Einmaleins (2, 5, 10 bzw. alle), Geteilt. Mehrere Übungen sind mischbar, dazu Einsetzaufgaben.
 - 1–5 Sterne pro Runde, fair für jede Aufgabenart: jede Aufgabe hat eine Zielzeit (z. B. 3 s für 3 + 4, 7 s für 47 + 38). 5 ⭐ = alles richtig in der Zielzeit, weniger Sterne bei Fehlern oder langsamerem Tempo → Sterne sind Währung für Minispiele: Flattervogel, Apfelschlange, Farbblöcke, Tierturm, Schrauben, Ausparken.
 - **Eltern-Bereich**: Zahnrad oben links, geschützt mit einer **Eltern-PIN** (beim ersten Mal festlegen; vergessen → eine Zahl in Worten eintippen) – Tempo für die Sterne (gemütlich/normal/flott), Spielpreis (mind. 10 ⭐ für genau eine Runde), Verlauf.
@@ -89,7 +89,7 @@ Bei `piazzi` und `bgbb` ist ein Konto auf **mehreren Geräten** gleichzeitig anm
 
 **BGBB (Microsoft-SSO)**
 
-Die Anmeldung läuft über den zentralen Dienst **M365-Login** (`oauth2-proxy` unter `https://login.bgblumenstrasse.at`) und Caddy `forward_auth` auf `/auth/microsoft` – eigene Entra-Zugangsdaten braucht Rechenheld nicht:
+Die Anmeldung läuft über den zentralen Dienst **M365-Login** (`oauth2-proxy` unter `https://login.bgblumenstrasse.at`) und Caddy `forward_auth` auf `/auth/microsoft` – eigene Entra-Zugangsdaten braucht Rechenarena nicht:
 
 1. In der `Caddyfile` des Servers den Baustein `m365_login` vor `reverse_proxy` einbinden:
    ```caddy
@@ -100,7 +100,7 @@ Die Anmeldung läuft über den zentralen Dienst **M365-Login** (`oauth2-proxy` u
    ```
 2. Danach Caddy neu laden (`docker exec caddy caddy reload --config /etc/caddy/Caddyfile`).
 3. In der Env-Datei genügt `ANMELDUNG=bgbb` (Standard für `M365_LOGIN_URL` ist `https://login.bgblumenstrasse.at`, für `MAIL_DOMAIN` ist `bgblumenstrasse.at`). Beim Abmelden leitet die App automatisch an den zentralen Login (`oauth2/sign_out`) weiter.
-4. Im `bgbb`-Modus zeigt die App automatisch das Schullogo (`icons/bgbb-logo.png`).
+4. Im `bgbb`-Modus zeigt die App automatisch das Schullogo (`icons/bgbb-logo.png`). Es gibt keine Eltern-Optionen und keine Eltern-PIN (das Zahnrad öffnet direkt die normalen Einstellungen), und der Benutzername am Server lässt sich nicht selbst ändern (nur das Emoji-Bild).
 
 Geprüft werden die Proxy-Header (`X-Auth-Request-Email` bzw. `X-Auth-Request-Preferred-Username`) und die Domain `@bgblumenstrasse.at`. Lokal ohne Caddy kann außerhalb von `production` mit `DEV_M365_EMAIL` getestet werden.
 
@@ -154,7 +154,7 @@ Unter `/turnier` kann jede Lehrkraft ohne Anmeldung ein Rechen-Turnier für die 
 Unter `/offene-tuer` (auch direkt im Eltern-Bereich verlinkt) richtet die Lehrperson eine Station mit Rechenarten, Modus (Tippen/Sprechen), Aufgabenanzahl oder Zeitlimit ein:
 
 - **Beamer**: Zeigt den QR-Code und die Live-Highscoreliste (über SSE unter `/api/tdot/`). Einstellungen lassen sich jederzeit anpassen, die Station pausieren oder einzelne Einträge bzw. die ganze Liste löschen.
-- **Schüler**: Scannen den QR-Code (`/?tdot=CODE`), wählen Spitznamen und Bild und spielen direkt im normalen Rechenheld-Rechner. Je Name zählt das beste Ergebnis; nach der Runde erscheinen Rang und Live-Top-5.
+- **Schüler**: Scannen den QR-Code (`/?tdot=CODE`), wählen Spitznamen und Bild und spielen direkt im normalen Rechenarena-Rechner. Je Name zählt das beste Ergebnis; nach der Runde erscheinen Rang und Live-Top-5.
 - **Reverse-Proxy-Hinweis für SSE**: Analog zum Turniermodus auch `/api/tdot/` ohne Proxy-Pufferung weiterleiten (`proxy_buffering off;`).
 
 ## Fremde Bestandteile

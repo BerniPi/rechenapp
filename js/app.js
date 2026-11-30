@@ -203,7 +203,11 @@
       elternOeffnen();
     }
   }
-  $('#eltern-knopf').addEventListener('click', () => { Ton.klick(); pinZeigen(pinGespeichert() ? 'pruefen' : 'neu'); });
+  $('#eltern-knopf').addEventListener('click', () => {
+    Ton.klick();
+    if (istBgbb()) { elternOeffnen(); return; }
+    pinZeigen(pinGespeichert() ? 'pruefen' : 'neu');
+  });
   $('#pin-ok').addEventListener('click', pinOk);
   $('#pin-eingabe').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') pinOk(); });
   $('#pin-vergessen').addEventListener('click', () => pinZeigen('vergessen'));
@@ -553,7 +557,7 @@
 
   // Zielzeit der Runde in Sekunden: Summe der Zielzeiten der beantworteten Aufgaben.
   function rundenZiel() {
-    const f = TEMPO_FAKTOR[e.tempo] || 1;
+    const f = istBgbb() ? 1 : (TEMPO_FAKTOR[e.tempo] || 1);
     return R.liste.reduce((sum, x) => sum + Aufgaben.zielzeit(x.auf, x.gesprochen), 0) * f;
   }
 
@@ -832,24 +836,25 @@
   // ---------- Spiele ----------
   function spieleOeffnen() {
     sterneAnzeigen();
-    $('#spiele-info').textContent = `Eine Spielrunde kostet ${e.preis} ⭐ – du hast genau einen Versuch!`;
+    const preis = istBgbb() ? 10 : e.preis;
+    $('#spiele-info').textContent = `Eine Spielrunde kostet ${preis} ⭐ – du hast genau einen Versuch!`;
     $('#spiele-meldung').textContent = '';
     const liste = $('#spiele-liste');
     liste.innerHTML = '';
     Spiele.liste.forEach((def) => {
       const k = document.createElement('button');
-      k.className = 'spiel-karte' + (d.sterne < e.preis ? ' zu-teuer' : '');
+      k.className = 'spiel-karte' + (d.sterne < preis ? ' zu-teuer' : '');
       k.innerHTML = `<div class="emoji">${def.emoji}</div><div class="name">${def.name}</div>`
         + `<div class="beschr">${def.beschr}</div>`
-        + `<div class="preis">${e.preis} ⭐${def.zeitlimit ? ` · ⏱️ ${Math.round(def.zeitlimit / 60)} Min` : ''}</div>`;
+        + `<div class="preis">${preis} ⭐${def.zeitlimit ? ` · ⏱️ ${Math.round(def.zeitlimit / 60)} Min` : ''}</div>`;
       k.addEventListener('click', () => {
-        if (d.sterne < e.preis) {
+        if (d.sterne < preis) {
           Ton.falsch();
-          $('#spiele-meldung').textContent = `Du brauchst noch ${e.preis - d.sterne} ⭐ – rechne eine Runde!`;
+          $('#spiele-meldung').textContent = `Du brauchst noch ${preis - d.sterne} ⭐ – rechne eine Runde!`;
           return;
         }
-        d.sterne -= e.preis;
-        Online.merkeSterne(d, -e.preis, 'spiel');
+        d.sterne -= preis;
+        Online.merkeSterne(d, -preis, 'spiel');
         Online.merkeRunde(d, { typ: 'spiel', t: Date.now(), spiel: def.id });
         Speicher.speichern();
         Online.senden(Speicher.benutzer.aktiv);
@@ -951,8 +956,11 @@
     spieleOeffnen();
   });
 
-  // ---------- Eltern ----------
+  // ---------- Eltern / Einstellungen ----------
   function elternOeffnen() {
+    const bgbb = istBgbb();
+    $('#eltern-titel').textContent = bgbb ? 'Einstellungen' : 'Eltern';
+    $('#eltern').classList.toggle('ohne-eltern', bgbb);
     sterneAnzeigen();
     $$('[data-eltern]').forEach((inp) => { inp.value = e[inp.dataset.eltern]; });
     $$('[data-zeige]').forEach((el) => { el.textContent = e[el.dataset.zeige]; });
@@ -1066,7 +1074,15 @@
   let konten = null;
   try { konten = localStorage.getItem(KONTEN); } catch (err) { konten = null; }
   let ssoAbmeldenUrl = null;
-  const bgbbModusAnwenden = () => document.body.classList.toggle('bgbb-modus', konten === 'bgbb');
+  const istBgbb = () => konten === 'bgbb' || !!(d && d.online && d.online.art === 'bgbb');
+  const bgbbModusAnwenden = () => {
+    const bgbb = konten === 'bgbb';
+    document.body.classList.toggle('bgbb-modus', bgbb);
+    const titel = bgbb ? 'Einstellungen' : 'Eltern';
+    $('#eltern-knopf').title = titel;
+    $('#eltern-knopf').setAttribute('aria-label', titel);
+    $('#eltern-titel').textContent = titel;
+  };
   let imAnmelden = false;  // die Online-Box steht gerade auf dem Anmelde-Bildschirm statt im Eltern-Bereich
   const onlineBox = () => $(imAnmelden ? '#anmeldung-box' : '#online-box');
   const verbunden = () => !!(d && d.online && d.online.status === 'ok');
@@ -1154,14 +1170,37 @@
       if (o.art && o.art !== 'codes') box.appendChild(neu('p', 'Sterne und Rekorde werden mit allen Geräten abgeglichen, auf denen dieses Konto angemeldet ist.', 'hinweis'));
 
       if (o.status === 'ok') {
-        const name = feld('Spitzname', o.name);
-        name.maxLength = 16;
-        const bild = bildWahl(o.emoji);
-        knopf(knopfZeile(), 'Spitzname/Bild speichern', '', async () => {
-          await Online.aendern(d, name.value.trim(), bild());
-          Speicher.speichern();
-          onlineZeigen();
-        });
+        const nameFest = o.art === 'bgbb' || istBgbb();
+        if (nameFest) {
+          box.appendChild(neu('p', `Dein Benutzername am Server (${o.name}) kann nicht geändert werden.`, 'hinweis'));
+          const bild = bildWahl(o.emoji);
+          knopf(knopfZeile(), 'Bild speichern', '', async () => {
+            await Online.aendern(d, undefined, bild());
+            Speicher.benutzerAendern(
+              u.id,
+              undefined,
+              u.bild && u.bild.art === 'foto' ? undefined : { art: 'emoji', wert: d.online.emoji },
+            );
+            Speicher.speichern();
+            werAnzeigen();
+            onlineZeigen();
+          });
+        } else {
+          const name = feld('Spitzname', o.name);
+          name.maxLength = 16;
+          const bild = bildWahl(o.emoji);
+          knopf(knopfZeile(), 'Spitzname/Bild speichern', '', async () => {
+            await Online.aendern(d, name.value.trim(), bild());
+            Speicher.benutzerAendern(
+              u.id,
+              d.online.name,
+              u.bild && u.bild.art === 'foto' ? undefined : { art: 'emoji', wert: d.online.emoji },
+            );
+            Speicher.speichern();
+            werAnzeigen();
+            onlineZeigen();
+          });
+        }
         if (o.art === 'piazzi') {
           const pw = neu('details', null, 'online-mehr');
           pw.appendChild(neu('summary', 'Passwort ändern'));
@@ -1261,11 +1300,16 @@
             if (d.sterne > 0 && !confirm(`Die ${d.sterne} ⭐ von ${u.name} auf diesem Gerät werden durch den Sterne-Stand des Kontos ersetzt. Weiter?`)) return;
             const { verbindung, j } = await Online.anmelden(onlineServer, benutzer.value.trim(), pw.value);
             Online.verbinden(d, verbindung, j);
+            Speicher.benutzerAendern(
+              u.id,
+              verbindung.name || verbindung.benutzername || u.name,
+              u.bild && u.bild.art === 'foto' ? undefined : (verbindung.emoji ? { art: 'emoji', wert: verbindung.emoji } : undefined),
+            );
             await fertig('piazzi');
           });
         }
       } else if (info.anmeldung === 'bgbb') {
-        box.appendChild(neu('p', `Mit dem Schulkonto (@${info.domain}) spielt ${u.name} bei der Bestenliste der Klasse und der Schule mit. Sterne und Rekorde gibt es dann auf jedem Gerät, auf dem das Konto angemeldet ist. Online sichtbar sind nur Spitzname und Bild – nie ein Foto.`, 'hinweis'));
+        box.appendChild(neu('p', `Mit dem Schulkonto (@${info.domain}) spielt ${u.name} bei der Bestenliste der Klasse und der Schule mit. Sterne und Rekorde gibt es dann auf jedem Gerät, auf dem das Konto angemeldet ist. Online sichtbar sind nur dein Schul-Benutzername und Bild – nie ein Foto.`, 'hinweis'));
         box.appendChild(neu('p', 'Ist das Konto schon auf einem anderen Gerät benutzt worden, ersetzt sein Sterne-Stand die Sterne auf diesem Gerät.', 'hinweis'));
         knopf(knopfZeile(), '🔑 Mit Microsoft anmelden', 'blau', async () => {
           // Nach der Rückkehr von Microsoft weiß die App so, zu welchem Spieler die Anmeldung gehört
@@ -1286,7 +1330,7 @@
           await fertig('codes');
         });
       }
-      if (!imAnmelden) serverWahl();
+      if (!imAnmelden && !istBgbb()) serverWahl();
       box.appendChild(meldung);
     }
   }
@@ -1299,7 +1343,7 @@
     let m = null;
     try { m = JSON.parse(sessionStorage.getItem('rh-sso')); sessionStorage.removeItem('rh-sso'); } catch (e) { m = null; }
     if (!m || !Speicher.benutzer.liste.some((x) => x.id === m.spieler)) {
-      alert('Bitte zuerst einen Spieler wählen und dann im Eltern-Bereich nochmal mit Microsoft anmelden.');
+      alert('Bitte zuerst einen Spieler wählen und dann in den Einstellungen nochmal mit Microsoft anmelden.');
       return;
     }
     onlineServer = m.server || '';
@@ -1312,6 +1356,20 @@
         Online.verbinden(d, verbindung, j.neu ? null : j);
         d.online.art = 'bgbb';
         Speicher.speichern();
+        const u = Speicher.aktiverBenutzer();
+        if (j.neu && u) {
+          const gEmoji = u.bild && u.bild.art === 'emoji' && BILDER.includes(u.bild.wert) ? u.bild.wert : undefined;
+          if (gEmoji) {
+            try { await Online.profilAendern(u.id, undefined, gEmoji); } catch (err) { /* dann bleibt Server-Standard */ }
+          }
+        } else if (!j.neu && u) {
+          Speicher.benutzerAendern(
+            u.id,
+            verbindung.name || verbindung.benutzername || u.name,
+            u.bild && u.bild.art === 'foto' ? undefined : (verbindung.emoji ? { art: 'emoji', wert: verbindung.emoji } : undefined),
+          );
+          werAnzeigen();
+        }
         sterneAnzeigen();
         await Online.senden(Speicher.benutzer.aktiv);
         onlineHinweis = '✅ Angemeldet';
@@ -1350,7 +1408,8 @@
     box.innerHTML = '';
     const hinweis = document.createElement('p');
     hinweis.className = 'online-status';
-    hinweis.textContent = `${k.emoji} ${k.benutzername}`;
+    const anzeige = k.name && k.name !== k.benutzername ? `${k.name} (${k.benutzername})` : k.benutzername;
+    hinweis.textContent = `${k.emoji} ${anzeige}`;
     const erklaerung = document.createElement('p');
     erklaerung.className = 'hinweis';
     erklaerung.textContent = 'Zum ersten Mal auf diesem Gerät – bitte das Passwort eingeben. Danach geht es hier ohne Passwort.';
@@ -1377,7 +1436,7 @@
       try {
         const { verbindung, j } = await Online.anmelden('', k.benutzername, pw.value);
         if (kontoWahl !== k) return;
-        const u = Speicher.benutzerAnlegen(verbindung.benutzername || k.benutzername, { art: 'emoji', wert: verbindung.emoji || k.emoji });
+        const u = Speicher.benutzerAnlegen(verbindung.name || verbindung.benutzername || k.benutzername, { art: 'emoji', wert: verbindung.emoji || k.emoji });
         d = Speicher.waehlen(u.id);
         Online.verbinden(d, verbindung, j);
         d.online.art = 'piazzi';
@@ -1447,13 +1506,17 @@
     return el;
   }
 
-  let loeschModus = false;
+  let bearbeitungsModus = false;
+  let bearbeiteId = null;
   function benutzerZeigen() {
+    bearbeiteId = null;
     const liste = Speicher.benutzerLaden();
+    if (!liste.length) bearbeitungsModus = false;
     if (!liste.length && konten !== 'piazzi') { neuOeffnen(); return; }
     const box = $('#benutzer-liste');
     box.innerHTML = '';
-    box.classList.toggle('loeschen', loeschModus);
+    box.classList.toggle('bearbeiten', bearbeitungsModus);
+    $('#benutzer-frage').textContent = bearbeitungsModus ? 'Wen möchtest du bearbeiten?' : 'Wer rechnet?';
     liste.forEach((u) => {
       const k = document.createElement('button');
       k.className = 'benutzer-karte';
@@ -1469,25 +1532,23 @@
         kn.textContent = `🌍 ${o.benutzername || o.name}`;
         k.appendChild(kn);
       }
-      if (loeschModus) {
-        const x = document.createElement('span');
-        x.className = 'weg';
-        x.textContent = '✖';
-        k.appendChild(x);
+      if (bearbeitungsModus) {
+        const z = document.createElement('span');
+        z.className = 'bearbeiten-zeichen';
+        z.textContent = '✏️';
+        k.appendChild(z);
       }
       k.addEventListener('click', () => {
-        if (!loeschModus) { Ton.klick(); benutzerStarten(u.id); return; }
-        if (!confirm(`${u.name} wirklich löschen? Alle Sterne, Rekorde und Einstellungen gehen verloren.`)) return;
-        Speicher.benutzerLoeschen(u.id);
-        if (!Speicher.benutzer.liste.length) loeschModus = false;
-        benutzerZeigen();
+        Ton.klick();
+        if (!bearbeitungsModus) { benutzerStarten(u.id); return; }
+        bearbeitenOeffnen(u.id);
       });
       box.appendChild(k);
     });
-    $('#benutzer-bearbeiten').textContent = loeschModus ? '✔️ Fertig mit Löschen' : '🗑️ Spieler löschen';
+    $('#benutzer-bearbeiten').textContent = bearbeitungsModus ? '✔️ Fertig' : '✏️ Spieler bearbeiten';
     $('#benutzer-bearbeiten').classList.toggle('versteckt', !liste.length);
     zeige('benutzer');
-    if (konten === 'piazzi' && !loeschModus) kontenAnzeigen(box, liste);
+    if (konten === 'piazzi' && !bearbeitungsModus) kontenAnzeigen(box, liste);
   }
 
   // Piazzi: Konten, die noch nicht auf diesem Gerät sind, als eigene Karten dazu
@@ -1507,11 +1568,11 @@
         karte.appendChild(avatar({ bild: { art: 'emoji', wert: k.emoji } }));
         const n = document.createElement('span');
         n.className = 'name';
-        n.textContent = k.benutzername;
+        n.textContent = k.name || k.benutzername;
         karte.appendChild(n);
         const kn = document.createElement('span');
         kn.className = 'konto-name';
-        kn.textContent = '🔑 Konto';
+        kn.textContent = k.name && k.name !== k.benutzername ? `🔑 ${k.benutzername}` : '🔑 Konto';
         karte.appendChild(kn);
         karte.addEventListener('click', () => { Ton.klick(); kontoWaehlen(k); });
         box.appendChild(karte);
@@ -1519,17 +1580,24 @@
     }, () => { if (aktuell() && !liste.length) neuOeffnen(); });
   }
 
-  function benutzerStarten(id) {
-    d = Speicher.waehlen(id);
-    e = d.eltern;
-    Sprache.setzeMotor(e.erkennung);
+  function werAnzeigen() {
+    if (!d) return;
+    const u = Speicher.aktiverBenutzer();
+    if (!u) return;
     const wer = $('#wer');
     wer.innerHTML = '';
-    const u = Speicher.aktiverBenutzer();
     wer.appendChild(avatar(u, 'klein'));
     const n = document.createElement('span');
     n.textContent = u.name;
     wer.appendChild(n);
+    kontoTagZeigen();
+  }
+
+  function benutzerStarten(id) {
+    d = Speicher.waehlen(id);
+    e = d.eltern;
+    Sprache.setzeMotor(e.erkennung);
+    werAnzeigen();
     chipsAnzeigen();
     sterneAnzeigen();
     tonAnzeigen();
@@ -1538,8 +1606,8 @@
     zeige('start');
   }
   window.addEventListener('online', () => { if (d) Online.senden(Speicher.benutzer.aktiv); });
-  // Sterne/Rekorde können von einem anderen Gerät mit demselben Konto kommen
-  Online.beiAenderung = (id) => { if (d && id === Speicher.benutzer.aktiv) { sterneAnzeigen(); kontoTagZeigen(); } };
+  // Sterne/Rekorde/Profil können von einem anderen Gerät oder dem Admin kommen
+  Online.beiAenderung = (id) => { if (d && id === Speicher.benutzer.aktiv) { sterneAnzeigen(); werAnzeigen(); } };
 
   function tonAnzeigen() {
     Ton.an = d.settings.ton !== false;
@@ -1555,23 +1623,70 @@
     Ton.klick();
   });
 
-  $('#wer').addEventListener('click', () => { loeschModus = false; benutzerZeigen(); });
-  $('#benutzer-neu').addEventListener('click', () => { loeschModus = false; neuOeffnen(); });
-  $('#benutzer-bearbeiten').addEventListener('click', () => { loeschModus = !loeschModus; benutzerZeigen(); });
+  $('#wer').addEventListener('click', () => { bearbeitungsModus = false; benutzerZeigen(); });
+  $('#benutzer-neu').addEventListener('click', () => { bearbeitungsModus = false; neuOeffnen(); });
+  $('#benutzer-bearbeiten').addEventListener('click', () => {
+    Ton.klick();
+    if (!bearbeitungsModus && Speicher.benutzer.liste.length === 1) {
+      bearbeitenOeffnen(Speicher.benutzer.liste[0].id);
+      return;
+    }
+    bearbeitungsModus = !bearbeitungsModus;
+    benutzerZeigen();
+  });
 
-  // Neuer Spieler: Name + Foto oder fertiges Bild
+  // Neuer Spieler / Spieler bearbeiten: Name + Foto oder fertiges Bild
   let neuBild = null;
   function neuVorschau() {
     const v = $('#neu-vorschau');
     v.innerHTML = '';
     v.appendChild(avatar({ bild: neuBild }, 'riesig'));
     $$('#neu-bilder button').forEach((b) => b.classList.toggle('an', !!neuBild && neuBild.art === 'emoji' && b.textContent === neuBild.wert));
+    const fotoHinweis = $('#neu-foto-hinweis');
+    const o = bearbeiteId ? (Speicher.datenVon(bearbeiteId) || {}).online : null;
+    if (o && o.status === 'ok' && neuBild && neuBild.art === 'foto') {
+      fotoHinweis.textContent = `Online in der Bestenliste ist nur dein Bild-Emoji (${o.emoji}) sichtbar – nie ein Foto.`;
+      fotoHinweis.classList.remove('versteckt');
+    } else {
+      fotoHinweis.textContent = '';
+      fotoHinweis.classList.add('versteckt');
+    }
   }
   function neuOeffnen() {
+    bearbeiteId = null;
     neuBild = { art: 'emoji', wert: BILDER[Math.floor(Math.random() * BILDER.length)] };
+    $('#neu-titel').textContent = 'Neuer Spieler';
     $('#neu-name').value = '';
+    $('#neu-fehler').textContent = '';
+    $('#neu-hinweis').textContent = 'Deine bisherigen Sterne und Rekorde gehören dann diesem Spieler.';
     $('#neu-hinweis').classList.toggle('versteckt', !Speicher.hatAlteDaten());
-    $('#neu-zurueck').classList.toggle('unsichtbar', !Speicher.benutzer.liste.length);
+    $('#neu-zurueck').classList.toggle('unsichtbar', !Speicher.benutzer.liste.length && konten !== 'piazzi');
+    $('#neu-fertig').textContent = 'Fertig ✅';
+    $('#neu-fertig').disabled = false;
+    $('#neu-loeschen').classList.add('versteckt');
+    neuVorschau();
+    zeige('neu');
+  }
+  function bearbeitenOeffnen(id) {
+    const u = Speicher.benutzer.liste.find((x) => x.id === id);
+    if (!u) { benutzerZeigen(); return; }
+    bearbeiteId = u.id;
+    neuBild = u.bild ? { ...u.bild } : { art: 'emoji', wert: BILDER[0] };
+    $('#neu-titel').textContent = 'Spieler bearbeiten';
+    $('#neu-name').value = u.name;
+    $('#neu-fehler').textContent = '';
+    const o = (Speicher.datenVon(u.id) || {}).online;
+    if (o && o.status === 'ok' && o.art === 'bgbb') {
+      $('#neu-hinweis').textContent = `Dein Benutzername am Server (${o.name}) kann nicht geändert werden – der Name hier gilt nur auf diesem Gerät.`;
+      $('#neu-hinweis').classList.remove('versteckt');
+    } else {
+      $('#neu-hinweis').classList.add('versteckt');
+    }
+    $('#neu-zurueck').classList.remove('unsichtbar');
+    $('#neu-fertig').textContent = 'Speichern ✅';
+    $('#neu-fertig').disabled = false;
+    $('#neu-loeschen').classList.remove('versteckt');
+    $('#neu-loeschen').disabled = false;
     neuVorschau();
     zeige('neu');
   }
@@ -1604,13 +1719,75 @@
   });
 
   $('#neu-zurueck').addEventListener('click', benutzerZeigen);
-  $('#neu-fertig').addEventListener('click', () => {
-    const name = $('#neu-name').value.trim();
-    if (!name) { Ton.falsch(); $('#neu-name').focus(); return; }
-    const u = Speicher.benutzerAnlegen(name, neuBild);
+  $('#neu-name').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('#neu-fertig').click(); });
+  $('#neu-fertig').addEventListener('click', async () => {
+    const name = $('#neu-name').value.replace(/\s+/g, ' ').trim();
+    if (!name) {
+      Ton.falsch();
+      $('#neu-fehler').textContent = 'Bitte einen Namen eingeben.';
+      $('#neu-name').focus();
+      return;
+    }
+    if (!bearbeiteId) {
+      $('#neu-fehler').textContent = '';
+      const u = Speicher.benutzerAnlegen(name, neuBild);
+      Ton.klick();
+      benutzerStarten(u.id);
+      if (konten) anmeldungZeigen();
+      return;
+    }
+    const daten = Speicher.datenVon(bearbeiteId);
+    const o = daten && daten.online;
+    const bgbbKonto = Boolean(o && o.status === 'ok' && o.art === 'bgbb');
+    if (o && o.status === 'ok' && !bgbbKonto && !/^[\p{L}\p{N} ._-]{1,16}$/u.test(name)) {
+      Ton.falsch();
+      $('#neu-fehler').textContent = 'Spitzname: 1–16 Buchstaben oder Ziffern (erlaubt: Leerzeichen, . _ -).';
+      $('#neu-name').focus();
+      return;
+    }
+    $('#neu-fehler').textContent = '';
+    $('#neu-fertig').disabled = true;
+    $('#neu-loeschen').disabled = true;
+    if (o && o.status === 'ok') {
+      const onlineEmoji = neuBild && neuBild.art === 'emoji' && BILDER.includes(neuBild.wert) ? neuBild.wert : o.emoji;
+      if (!bgbbKonto || onlineEmoji !== o.emoji) {
+        try {
+          await Online.profilAendern(bearbeiteId, bgbbKonto ? undefined : name, onlineEmoji);
+        } catch (err) {
+          Ton.falsch();
+          $('#neu-fehler').textContent = `❌ ${err.message}`;
+          $('#neu-fertig').disabled = false;
+          $('#neu-loeschen').disabled = false;
+          return;
+        }
+      }
+    }
+    Speicher.benutzerAendern(bearbeiteId, name, neuBild);
+    if (d && bearbeiteId === Speicher.benutzer.aktiv) werAnzeigen();
+    $('#neu-fertig').disabled = false;
+    $('#neu-loeschen').disabled = false;
     Ton.klick();
-    benutzerStarten(u.id);
-    if (konten) anmeldungZeigen();
+    bearbeitungsModus = false;
+    bearbeiteId = null;
+    benutzerZeigen();
+  });
+  $('#neu-loeschen').addEventListener('click', () => {
+    const u = Speicher.benutzer.liste.find((x) => x.id === bearbeiteId);
+    if (!u) { benutzerZeigen(); return; }
+    const daten = Speicher.datenVon(u.id);
+    const o = daten && daten.online;
+    const zusatz = o && o.art && o.art !== 'codes'
+      ? '\n\nDein Online-Konto bleibt erhalten – du kannst dich jederzeit wieder anmelden.'
+      : o
+        ? '\n\nDie Online-Verbindung auf diesem Gerät geht dabei verloren.'
+        : '';
+    if (!confirm(`${u.name} wirklich löschen? Alle lokalen Sterne, Rekorde und Einstellungen gehen verloren.${zusatz}`)) return;
+    if (o && o.status === 'ok') Online.abmelden({ online: { ...o } });
+    Speicher.benutzerLoeschen(u.id);
+    bearbeitungsModus = false;
+    bearbeiteId = null;
+    Ton.klick();
+    benutzerZeigen();
   });
 
   // ---------- Tag der offenen Tür (Schüler im normalen Rechner) ----------

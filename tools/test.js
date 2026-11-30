@@ -121,6 +121,26 @@ pruefe('Rechenarten, Rekord-Schlüssel und Speicher-Migration', () => {
   assert.strictEqual(geraet.settings.uebungen, undefined);
   assert.deepStrictEqual(Object.keys(geraet.rekorde).sort(), ['schrift|zehn|+|10|', 'sprache|a20|*|100|E']);
   assert.strictEqual(geraet.rekorde['schrift|zehn|+|10|'].wert, 12);
+
+  const speicher = {};
+  global.localStorage = {
+    getItem: (k) => (k in speicher ? speicher[k] : null),
+    setItem: (k, v) => { speicher[k] = String(v); },
+    removeItem: (k) => { delete speicher[k]; },
+  };
+  S.benutzerLaden();
+  const u1 = S.benutzerAnlegen('Anna', { art: 'emoji', wert: '🦊' });
+  const u2 = S.benutzerAnlegen('Ben', { art: 'emoji', wert: '🐻' });
+  const geaendert = S.benutzerAendern(u1.id, 'Anni', { art: 'emoji', wert: '🦄' });
+  assert.strictEqual(geaendert.name, 'Anni');
+  assert.deepStrictEqual(geaendert.bild, { art: 'emoji', wert: '🦄' });
+  assert.strictEqual(S.benutzerAendern('unbekannt', 'X', { art: 'emoji', wert: '🚀' }), null);
+  const neuGeladen = S.benutzerLaden();
+  assert.strictEqual(neuGeladen[0].name, 'Anni');
+  assert.deepStrictEqual(neuGeladen[0].bild, { art: 'emoji', wert: '🦄' });
+  assert.strictEqual(neuGeladen[1].name, 'Ben');
+  assert.deepStrictEqual(neuGeladen[1].bild, { art: 'emoji', wert: '🐻' });
+  delete global.localStorage;
 });
 pruefe('Sterne nach Genauigkeit und Tempo', () => {
   const st = (gestellt, falsch, zeit, ziel = 30) => A.sterne({ gestellt, falsch, zeit, ziel });

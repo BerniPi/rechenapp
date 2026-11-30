@@ -59,6 +59,16 @@ const Speicher = {
     return u;
   },
 
+  benutzerAendern(id, name, bild) {
+    if (!this.benutzer || !Array.isArray(this.benutzer.liste)) return null;
+    const u = this.benutzer.liste.find((x) => x.id === id);
+    if (!u) return null;
+    if (name !== undefined) u.name = name;
+    if (bild !== undefined) u.bild = bild;
+    this.benutzerSpeichern();
+    return u;
+  },
+
   benutzerLoeschen(id) {
     this.benutzer.liste = this.benutzer.liste.filter((u) => u.id !== id);
     if (this.benutzer.aktiv === id) { this.benutzer.aktiv = null; this.data = null; }

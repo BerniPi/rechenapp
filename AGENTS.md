@@ -1,4 +1,4 @@
-# Projektwissen Rechenheld
+# Projektwissen Rechenarena
 
 > **Pflege-Regel:** Betrifft eine Änderung etwas, das hier beschrieben ist (Datei, Tabelle, Route, Regel, Befehl), wird diese Datei **im selben Commit** angepasst. Nur Dauerhaftes, nichts für eine einzelne Aufgabe.
 
@@ -108,7 +108,7 @@ Einstieg `server/server.js` (ein `http.createServer`, Routing per `"${METHODE} $
 | `POST /sync` | Bearer | Rekorde, Runden, Sterne-Buchungen hochladen; Antwort mit Name, Gruppe, Rekorden, Kontostand |
 | `GET /liste?key=&bereich=gruppe` | Bearer | eine Bestenliste (Top 20 + eigener Platz) |
 | `GET /bestenlisten?bereich=` | Bearer | alle Kategorien, je Top 5 + eigener Platz |
-| `GET/PATCH/DELETE /ich` | Bearer | eigene Daten, Name/Emoji/Passwort ändern, Gerät abmelden |
+| `GET/PATCH/DELETE /ich` | Bearer | eigene Daten, Name/Emoji/Passwort ändern (im `bgbb`-Modus ist der Server-Name fest, nur Emoji änderbar; Namensänderung liefert `400`), Gerät abmelden |
 
 Auth: `Authorization: Bearer <schluessel>`; gespeichert wird nur `sha256` in Tabelle `schluessel` (ein Schlüssel pro Gerät).
 
@@ -141,6 +141,7 @@ Auth: `Authorization: Bearer <schluessel>`; gespeichert wird nur `sha256` in Tab
 - Aufgaben-Modus Rekord: Zeit + falsch × `eltern.strafe` Sekunden.
 - **Sterne 1–5** (`Aufgaben.sterne`): Genauigkeit zuerst, dann Zeit ÷ Zielzeit. Zielzeit der Runde = Summe `Aufgaben.zielzeit` der beantworteten Aufgaben × Tempo-Faktor (`eltern.tempo`: gemuetlich 1,5 / normal 1 / flott 0,8). +1,5 s nur für tatsächlich gesprochene Antworten (`gesprochen` in `R.liste`, nicht beim Ausweichen aufs Tippen). **Vorlesen zählt nie:** Aufgaben-Modus hält dabei die Uhr an, Zeit-Modus rechnet mit Rundendauer − `R.vorlesen` (`sterneZeit()` in `app.js`). 5 ⭐ fehlerfrei ≤ 1×, 4 ⭐ ≤ max(1, n/20) Fehler ≤ 1,4×, 3 ⭐ ≥ 90 % ≤ 2×, 2 ⭐ ≥ 80 %, 1 ⭐ ≥ 50 %, sonst 0. Kein Anpassen ans eigene Tempo (gab es früher, wurde verworfen: Fortschritt war unsichtbar). Alte Felder `tempo`, `eltern.anpassen/zehn/minute` entfernt `Speicher.laden()`.
 - Spielpreis `eltern.preis` (Standard 10, mind. 1); genau eine Runde à 60 s pro Kauf.
+- **BGBB-Modus (`ANMELDUNG=bgbb`):** Es gibt keine Eltern-Optionen und keine Eltern-PIN (das Zahnrad öffnet direkt `Einstellungen`, mit Standard-Tempo `normal` und Standard-Spielpreis `10`). Der Server-Benutzername (`spieler.name`) lässt sich nur über `/admin` ändern, nicht durch Nutzer:innen.
 - **Sterne-Abgleich:** Änderungen nur als Buchung über `Online.merkeSterne(d, delta, grund)`, nie `d.sterne` allein ändern, wenn verbunden. Kontostand kommt vom Server. Neues Konto: Gerätesterne werden Startguthaben (`grund: 'start'`); Anmelden an bestehendem Konto ersetzt die Gerätesterne.
 - `client_id` macht Runden und Buchungen idempotent (`INSERT OR IGNORE`) → Wiederholtes Senden aus der Warteschlange ist unschädlich. `/sync` überspringt Ungültiges, statt abzubrechen.
 - Zeitstempel vom Gerät werden auf [jetzt − 1 Jahr, jetzt] begrenzt.

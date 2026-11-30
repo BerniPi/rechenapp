@@ -1,4 +1,4 @@
-// Rechenheld-Server: globale Bestenliste, Aktivität und Admin-Seite. Liefert auf Wunsch auch die App selbst aus.
+// Rechenarena-Server: globale Bestenliste, Aktivität und Admin-Seite. Liefert auf Wunsch auch die App selbst aus.
 //   PORT             (8080)
 //   DATEN            Ordner für rechenheld.db
 //   ADMIN_PASSWORT   Passwort für /admin (ohne → Admin-Seite aus)
@@ -37,7 +37,7 @@ const q = {
     JOIN spieler s ON s.id = k.spieler_id LEFT JOIN gruppen g ON g.id = s.gruppe_id WHERE k.hash = ?`),
   spielerPerId: db.prepare('SELECT s.*, g.name AS gruppe FROM spieler s LEFT JOIN gruppen g ON g.id = s.gruppe_id WHERE s.id = ?'),
   spielerPerName: db.prepare('SELECT * FROM spieler WHERE benutzername = ? COLLATE NOCASE'),
-  konten: db.prepare('SELECT benutzername, emoji FROM spieler WHERE benutzername IS NOT NULL AND pw_hash IS NOT NULL AND gesperrt = 0 ORDER BY benutzername COLLATE NOCASE'),
+  konten: db.prepare('SELECT benutzername, name, emoji FROM spieler WHERE benutzername IS NOT NULL AND pw_hash IS NOT NULL AND gesperrt = 0 ORDER BY name COLLATE NOCASE, benutzername COLLATE NOCASE'),
   spielerPerOid: db.prepare('SELECT * FROM spieler WHERE ms_oid = ?'),
   spielerPerEmail: db.prepare('SELECT * FROM spieler WHERE email = ? COLLATE NOCASE LIMIT 1'),
   spielerEmail: db.prepare('UPDATE spieler SET email = ? WHERE id = ?'),
@@ -373,6 +373,15 @@ async function ich(req, res) {
     q.spielerPasswort.run(await H.pwHash(pw), s.id);
     return H.json(res, 200, antwort(s.name, s.emoji));
   }
+  if (E.ANMELDUNG === 'bgbb') {
+    if (b.name !== undefined && b.name !== s.name) {
+      return H.fehler(res, 400, 'Der Benutzername kann im Schulkonto nicht geändert werden');
+    }
+    const emoji = b.emoji === undefined ? s.emoji : H.emoji(b.emoji);
+    if (!emoji) return H.fehler(res, 400, 'Bitte ein Bild auswählen');
+    q.spielerAendern.run(s.name, emoji, s.id);
+    return H.json(res, 200, antwort(s.name, emoji));
+  }
   const name = b.name === undefined ? s.name : H.name(b.name);
   const emoji = b.emoji === undefined ? s.emoji : H.emoji(b.emoji);
   if (!name) return H.fehler(res, 400, 'Spitzname: 1–16 Buchstaben oder Ziffern');
@@ -480,6 +489,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Rechenheld-Server auf Port ${PORT}, Anmeldung „${E.ANMELDUNG}"${APP ? ` (App aus ${APP})` : ''}${process.env.ADMIN_PASSWORT ? '' : ' – ADMIN_PASSWORT fehlt, /admin ist aus'}`);
+  console.log(`Rechenarena-Server auf Port ${PORT}, Anmeldung „${E.ANMELDUNG}"${APP ? ` (App aus ${APP})` : ''}${process.env.ADMIN_PASSWORT ? '' : ' – ADMIN_PASSWORT fehlt, /admin ist aus'}`);
   if (E.ANMELDUNG === 'bgbb' && !SSO.bereit()) console.log('M365_LOGIN_URL fehlt – Microsoft-Anmeldung ist aus');
 });

@@ -43,7 +43,7 @@ def azure(text, key, region):
     req = urllib.request.Request(
         f'https://{region}.tts.speech.microsoft.com/cognitiveservices/v1', data=ssml.encode('utf-8'),
         headers={'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/ssml+xml',
-                 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'rechenheld'})
+                 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'rechenarena'})
     with urllib.request.urlopen(req) as r:
         return r.read()
 
