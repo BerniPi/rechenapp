@@ -1,12 +1,12 @@
 // Service Worker: hält die App offline verfügbar.
 // Bei jeder Änderung an Dateien VERSION erhöhen, damit Geräte die neue Fassung laden.
-const VERSION = 'rechenarena-37';
+const VERSION = 'rechenarena-38';
 // Sprachmodell, Vosk-Bibliothek und Stimm-Schnipsel, bleibt über Updates erhalten.
 // Werden Dateien darin ausgetauscht (z. B. audio/jonas neu erzeugt), Namen erhöhen.
 const GROSS = 'rechenheld-gross-1';
 const DATEIEN = [
-  './', 'index.html', 'manifest.json', 'css/style.css',
-  'js/speicher.js', 'js/online.js', 'js/aufgaben.js', 'js/ton.js', 'js/vosk-erkennung.js', 'js/sprache.js', 'js/app.js',
+  './', 'index.html', 'manifest.json', 'css/style.css', 'css/weihnachten.css',
+  'js/speicher.js', 'js/online.js', 'js/aufgaben.js', 'js/ton.js', 'js/vosk-erkennung.js', 'js/sprache.js', 'js/app.js', 'js/weihnachten.js',
   'js/spiele/spiele.js', 'js/spiele/flappy.js', 'js/spiele/snake.js', 'js/spiele/bloecke.js',
   'js/spiele/tierturm.js', 'js/spiele/schrauben.js', 'js/spiele/unblock.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/bgbb-logo.png',

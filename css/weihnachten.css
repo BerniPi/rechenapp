@@ -1,0 +1,125 @@
+/* Weihnachtstheme (15.–24. Dezember): wirkt nur, solange js/weihnachten.js body.weihnachten setzt. */
+body.weihnachten {
+  --leise: #465473;
+  background: transparent; /* sonst verdeckt er den Schnee, der hinter den Bildschirmen liegt */
+}
+html:has(body.weihnachten) { background: linear-gradient(#8fb8e8, #d3e5fa) fixed; }
+
+.weihnachten .titel, .weihnachten .kopf h1, .weihnachten #ergebnis h1 { color: #b3202e; }
+.weihnachten .chips button.an { background: #c42b3a; border-color: #8f1522; }
+
+/* Platz für die Lichterkette; Rechenrunde und Spiele bleiben frei davon */
+.weihnachten .screen:not(#runde):not(#spiel) { padding-top: calc(max(12px, env(safe-area-inset-top)) + 30px); }
+
+/* ---------- Schnee und Landschaft (hinter allem) ---------- */
+.wn-schnee, .wn-boden { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.wn-flocke {
+  position: absolute;
+  color: #fff;
+  line-height: 1;
+  animation: wn-fallen linear infinite;
+}
+@keyframes wn-fallen {
+  0% { transform: translate(0, -110vh); }
+  50% { transform: translate(var(--weg), 0) rotate(180deg); }
+  100% { transform: translate(0, 110vh) rotate(360deg); }
+}
+.wn-boden::before {
+  content: "";
+  position: absolute; left: -10%; right: -10%; bottom: -70px;
+  height: 150px;
+  border-radius: 50% 50% 0 0;
+  background: #fff;
+}
+.wn-baum, .wn-mann { position: absolute; bottom: 24px; line-height: 1; }
+.wn-baum { left: 2%; font-size: 120px; }
+.wn-mann { right: 2%; font-size: 90px; }
+/* Ohne freien Rand neben der Spalte stünden sie hinter Text und Knöpfen:
+   dann nur bei der Spielerwahl (auf dem oberen Knopf) und im Spiele-Menü zeigen. */
+@media (max-width: 1100px) {
+  .wn-baum, .wn-mann { display: none; }
+  #benutzer.aktiv ~ .wn-boden > *, #spiele.aktiv ~ .wn-boden > * { display: block; }
+  #benutzer.aktiv ~ .wn-boden > * { bottom: 168px; }
+  .wn-baum { left: 5%; }
+  .wn-mann { right: 5%; }
+}
+
+/* ---------- Lichterkette ---------- */
+.wn-kette {
+  position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 4;
+  display: flex; pointer-events: none;
+}
+.wn-licht {
+  position: relative; flex: 1; height: 14px;
+  border-bottom: 3px solid #1c6b41;
+  border-radius: 0 0 50% 50%;
+}
+.wn-licht::after {
+  content: "";
+  position: absolute; left: 50%; top: 12px;
+  width: 11px; height: 16px; margin-left: -5px;
+  border-radius: 40% 40% 50% 50%;
+  background: var(--licht);
+  box-shadow: 0 0 10px 2px var(--licht);
+  animation: wn-leuchten 1.8s ease-in-out infinite alternate;
+}
+.wn-licht:nth-child(4n+1) { --licht: #ef4b4b; }
+.wn-licht:nth-child(4n+2) { --licht: #ffc531; }
+.wn-licht:nth-child(4n+3) { --licht: #22b867; }
+.wn-licht:nth-child(4n) { --licht: #4f7cff; }
+.wn-licht:nth-child(even)::after { animation-delay: -1.8s; }
+@keyframes wn-leuchten { from { opacity: 1; } to { opacity: .4; } }
+
+/* ---------- Countdown ---------- */
+.wn-countdown {
+  align-self: center;
+  margin: 4px 0 10px; padding: 5px 16px;
+  border-radius: 999px;
+  background: #fff;
+  color: #1c6b41;
+  font-size: clamp(14px, 4vw, 18px); font-weight: 800; text-align: center;
+}
+
+/* ---------- Nikolausmützen und Schneehauben ---------- */
+.weihnachten .benutzer-karte, .weihnachten .wer, .weihnachten .knopf.gross { position: relative; }
+.weihnachten .wer { overflow: visible; }
+.weihnachten .benutzer-karte::before, .weihnachten .wer::before {
+  content: "";
+  position: absolute;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48'%3E%3Cpath d='M10 38C12 14 30 2 56 20c-8-2-10 4-6 18z' fill='%23d22f3d'/%3E%3Crect x='4' y='34' width='52' height='12' rx='6' fill='%23fff' stroke='%23d5deee'/%3E%3Ccircle cx='56' cy='22' r='7' fill='%23fff' stroke='%23d5deee'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+}
+.weihnachten .benutzer-karte::before { width: 60px; height: 45px; left: 50%; top: -14px; margin-left: -30px; }
+.weihnachten .wer::before { width: 32px; height: 24px; left: 9px; top: -9px; }
+.weihnachten .knopf.gross::before {
+  content: "";
+  position: absolute; left: 6px; right: 6px; top: -5px; height: 16px;
+  background: radial-gradient(circle at 50% 0, #fff 14px, transparent 15px) 0 0 / 26px 16px repeat-x;
+  border-radius: 10px 10px 0 0;
+  pointer-events: none;
+}
+
+/* ---------- Schlitten und Geschenkeregen ---------- */
+.wn-schlitten {
+  position: fixed; top: 9vh; left: 0; z-index: -1; /* fliegt hinter Knöpfen und Text vorbei */
+  font-size: 38px; white-space: nowrap; pointer-events: none;
+  animation: wn-fliegen 11s linear both;
+}
+@keyframes wn-fliegen {
+  0% { transform: translate(105vw, 40px); }
+  50% { transform: translate(40vw, -20px); }
+  100% { transform: translate(-260px, 30px); }
+}
+.wn-regen { position: fixed; inset: 0; z-index: 60; overflow: hidden; pointer-events: none; }
+.wn-geschenk { position: absolute; top: -60px; font-size: 38px; animation: wn-regnen linear both; }
+@keyframes wn-regnen { to { transform: translateY(calc(100vh + 120px)) rotate(300deg); } }
+
+/* Beim Rechnen nicht ablenken, beim Spielen gar nichts einblenden */
+#runde.aktiv ~ .wn-kette, #runde.aktiv ~ .wn-schlitten,
+#spiel.aktiv ~ .wn-kette, #spiel.aktiv ~ .wn-schlitten,
+#spiel.aktiv ~ .wn-schnee, #spiel.aktiv ~ .wn-boden, #runde.aktiv ~ .wn-boden { display: none; }
+#runde.aktiv ~ .wn-schnee { opacity: .6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wn-flocke, .wn-licht::after { animation: none; }
+}

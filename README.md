@@ -9,6 +9,7 @@ Rechen-Trainer für die Volksschule als Web-App (PWA) – ohne Build-Schritt, re
 - Übungen nach Klassen: 1. Klasse Plus/Minus bis 10 und bis 20 (ohne/mit Zehnerübergang), 2. Klasse Zehner, Plus/Minus bis 100 (ohne/mit Übergang), Einmaleins (2, 5, 10 bzw. alle), Geteilt. Mehrere Übungen sind mischbar, dazu Einsetzaufgaben.
 - 1–5 Sterne pro Runde, fair für jede Aufgabenart: jede Aufgabe hat eine Zielzeit (z. B. 3 s für 3 + 4, 7 s für 47 + 38). 5 ⭐ = alles richtig in der Zielzeit, weniger Sterne bei Fehlern oder langsamerem Tempo → Sterne sind Währung für Minispiele: Flattervogel, Apfelschlange, Farbblöcke, Tierturm, Schrauben, Ausparken.
 - **Eltern-Bereich**: Zahnrad oben links, geschützt mit einer **Eltern-PIN** (beim ersten Mal festlegen; vergessen → eine Zahl in Worten eintippen) – Tempo für die Sterne (gemütlich/normal/flott), Spielpreis (mind. 10 ⭐ für genau eine Runde), Verlauf.
+- **Weihnachtstheme**: jedes Jahr automatisch von 15. bis 24. Dezember – Schneeflocken, Lichterkette, Countdown bis Weihnachten, Schlitten, Geschenkeregen mit „Jingle Bells" beim Jubeln. Beim Rechnen schneit es nur leise, in den Minispielen gar nicht. Zum Ansehen außerhalb der Zeit `?weihnachten=1` an die Adresse hängen (`0` schaltet es aus).
 
 ## Lokal starten
 

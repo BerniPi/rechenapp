@@ -5,6 +5,7 @@ const { Zahlwort, Jonas } = require('../js/sprache.js');
 const VoskErkennung = require('../js/vosk-erkennung.js');
 const Schrauben = require('../js/spiele/schrauben.js');
 const Unblock = require('../js/spiele/unblock.js');
+const Weihnachten = require('../js/weihnachten.js');
 
 let fehler = 0;
 const pruefe = (name, f) => { try { f(); console.log('ok  ', name); } catch (e) { fehler++; console.log('FAIL', name, '-', e.message); } };
@@ -240,6 +241,16 @@ pruefe('Unblock-Levels 1-30', () => {
     d.push(`${nr}:${lv.d}(${ms}ms)`);
   }
   console.log('      Mindestzüge:', d.join(' '));
+});
+
+// ---- Weihnachtstheme ----
+pruefe('Weihnachtstheme nur 15. bis 24. Dezember', () => {
+  const an = (m, t, ...zeit) => Weihnachten.aktiv(new Date(2026, m - 1, t, ...zeit));
+  assert(!an(12, 14, 23, 59) && an(12, 15) && an(12, 24, 23, 59) && !an(12, 25));
+  assert(!an(11, 20) && !an(1, 20));
+  assert(Weihnachten.aktiv(new Date(2031, 11, 20)), 'gilt jedes Jahr');
+  assert(Weihnachten.countdown(new Date(2026, 11, 23)).includes('Noch 1-mal'));
+  assert(Weihnachten.countdown(new Date(2026, 11, 24)).includes('Heute'));
 });
 
 // ---- Server: Konten und Klassen-Import ----

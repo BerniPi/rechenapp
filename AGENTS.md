@@ -18,6 +18,7 @@ Rechentrainer für die Volksschule als PWA. Kinder rechnen (tippen oder sprechen
 | `css/turnier.css` | Styling für Turniermodus (Beamer, Mobilgeräte, Podest) |
 | `css/offene-tuer.css` | Styling für Tag der offenen Tür (Setup & 16:9 Beamer) |
 | `css/style.css` | gesamtes Styling |
+| `css/weihnachten.css` | Weihnachtstheme, wirkt nur bei `body.weihnachten` |
 | `js/` | App-Logik (siehe Frontend) |
 | `js/spiele/` | Minispiele + Register `spiele.js` |
 | `sw.js` | Service Worker (Offline-Cache, ohne `/api/`, `/auth/`, `/admin`, `/turnier`, `/offene-tuer`) |
@@ -47,7 +48,7 @@ Rechentrainer für die Volksschule als PWA. Kinder rechnen (tippen oder sprechen
 
 ## Frontend
 
-Einstieg: `index.html` lädt der Reihe nach `speicher → online → aufgaben → ton → vosk-erkennung → sprache → spiele/* → app.js`.
+Einstieg: `index.html` lädt der Reihe nach `speicher → online → aufgaben → ton → vosk-erkennung → sprache → spiele/* → app.js → weihnachten`.
 
 | Datei | Zuständig für |
 |---|---|
@@ -60,6 +61,7 @@ Einstieg: `index.html` lädt der Reihe nach `speicher → online → aufgaben �
 | `js/sprache.js` | `Zahlwort` (Parser Wörter→Zahl bis ±1000, inkl. „minus“ und Verhörer „nein“→9), `Jonas` (Ersatz-Stimme aus Schnipseln), `Sprache` (Vorlesen/Erkennen) |
 | `js/vosk-erkennung.js` | Offline-Erkennung, Grammatik für Zahlwörter 0–1000 inkl. `minus` |
 | `js/ton.js` | Töne per WebAudio |
+| `js/weihnachten.js` | Weihnachtstheme 15.–24. Dezember (Gerätedatum, minütlich geprüft; `?weihnachten=1`/`0` erzwingt an/aus). Eigenständig: fügt eigene `wn-`-Elemente ein, ersetzt solange `Ton.jubel`; nur in `index.html`, nicht in Turnier/Tag der offenen Tür |
 | `js/spiele/spiele.js` | `Spiele.registrieren(def)`, Schnittstelle der Spiele (siehe Kommentar dort), `spielCanvas`, `levelBilanz` |
 
 **Minispiele:** `flappy`, `snake`, `bloecke`, `tierturm`, `schrauben`, `unblock` (Anzeigenamen markenrechtlich neutral halten: Flattervogel, Apfelschlange, Farbblöcke, Tierturm, Schrauben, Ausparken). Alle `zeitlimit: 60`. Level-Spiele (Schrauben, Unblock) laufen bis zum Zeitlimit Level für Level, Stand bleibt in `spielstand`. Level-Generatoren sind deterministisch (gleiche Nummer = gleiches Level) und exportieren für Node (`module.exports`).
