@@ -201,8 +201,11 @@
 
     eventSource.addEventListener('teilnehmer', (ev) => {
       const liste = JSON.parse(ev.data);
+      const vorher = ((aktuellerZustand && aktuellerZustand.teilnehmer) || []).length;
       teilnehmerRendern(liste);
-      if (typeof Ton !== 'undefined') Ton.klick();
+      // Die Liste kommt auch, wenn ein Handy kurz die Verbindung verliert – klicken nur bei neuen Mitspielern in der Lobby
+      const inLobby = aktuellerZustand && aktuellerZustand.phase === 'lobby';
+      if (inLobby && liste.length > vorher && typeof Ton !== 'undefined') Ton.klick();
     });
 
     eventSource.addEventListener('vorschau', (ev) => {
@@ -392,6 +395,8 @@
         liveRendern(z.runde);
         if (z.phase === 'countdown' && z.countdownBis) {
           countdownStarten(z.countdownBis);
+        } else if (z.runde && z.runde.start && z.runde.dauerMs) {
+          rundenUhrStarten(z.runde.start, z.runde.dauerMs);
         }
         break;
       }
@@ -620,6 +625,127 @@
   }
 
   // -------------------------------------------------------------------
+  // Beamer-Raster: Karten füllen immer den ganzen Bildschirm
+  // -------------------------------------------------------------------
+  // Spaltenzahl so wählen, dass die Karten (Breite : Höhe = verhaeltnis) möglichst groß werden
+  function rasterEinpassen(el) {
+    const n = el.childElementCount;
+    const breite = el.offsetWidth;
+    const hoehe = el.offsetHeight;
+    if (!n || !breite || !hoehe) return;
+    const verhaeltnis = Number(el.dataset.verhaeltnis) || 3.2;
+    let beste = 1;
+    let besteGroesse = 0;
+    for (let spalten = 1; spalten <= n; spalten++) {
+      const groesse = Math.min(breite / spalten / verhaeltnis, hoehe / Math.ceil(n / spalten));
+      if (groesse > besteGroesse) {
+        besteGroesse = groesse;
+        beste = spalten;
+      }
+    }
+    el.style.setProperty('--spalten', beste);
+    el.style.setProperty('--zeilen', Math.ceil(n / beste));
+  }
+
+  const rasterBeobachter = typeof ResizeObserver === 'undefined' ? null
+    : new ResizeObserver((eintraege) => eintraege.forEach((e) => rasterEinpassen(e.target)));
+
+  function rasterAktivieren(raster) {
+    if (rasterBeobachter) rasterBeobachter.disconnect();
+    [raster, ...raster.querySelectorAll('.gruppen-liste')].forEach((el) => {
+      rasterEinpassen(el);
+      if (rasterBeobachter) rasterBeobachter.observe(el);
+    });
+  }
+
+  // Freilose als schmale Leiste unter dem Raster, damit die Duelle den Platz bekommen
+  function freilosLeisteRendern(raster, spiele) {
+    let leiste = raster.nextElementSibling;
+    if (!leiste || !leiste.classList.contains('freilos-leiste')) {
+      leiste = document.createElement('div');
+      leiste.className = 'freilos-leiste';
+      raster.after(leiste);
+    }
+    const namen = (spiele || []).filter((sp) => sp.freilos && sp.teilnehmer && sp.teilnehmer[0])
+      .map((sp) => `<span class="freilos-name">${sp.teilnehmer[0].emoji} ${escapeHtml(sp.teilnehmer[0].name)}</span>`);
+    leiste.classList.toggle('versteckt', !namen.length);
+    leiste.innerHTML = namen.length ? `<strong>✨ Freilos</strong>${namen.join('')}` : '';
+  }
+
+  function spielTitel(sp, idx) {
+    if (sp.typ === 'finale') return '🏆 Finale';
+    return sp.gruppeNr ? `Gruppe ${sp.gruppeNr}` : `Spiel ${idx + 1}`;
+  }
+
+  function paarSeiteHtml(tn, zusatz = '', klasse = '') {
+    const name = tn.name || '-';
+    const laengstesWort = Math.max(...name.split(/[\s-]/).map((w) => w.length), 1);
+    return `
+      <div class="paar-seite ${klasse}">
+        <span class="paar-emoji">${tn.emoji || '👤'}</span>
+        <span class="paar-name" style="--zeichen: ${laengstesWort}">${escapeHtml(name)}</span>
+        ${zusatz}
+      </div>`;
+  }
+
+  function balkenHtml(spielId, tnId) {
+    return `
+      <div class="fortschritt-balken-rahmen">
+        <div id="balken-${spielId}-${tnId}-richtig" class="fortschritt-segment richtig"></div>
+        <div id="balken-${spielId}-${tnId}-falsch" class="fortschritt-segment falsch"></div>
+      </div>`;
+  }
+
+  // Volle Balkenlänge: alle Aufgaben bzw. im Zeit-Modus der Fleißigste des Spiels
+  function balkenSkala(staende) {
+    if (!istZeitModusAktiv()) {
+      return (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10;
+    }
+    return Math.max(10, ...staende.map((e) => (e.richtig || 0) + (e.falsch || 0)));
+  }
+
+  // Alle Balken eines Spiels gemeinsam setzen, weil sich im Zeit-Modus der Maßstab ändert
+  function balkenAktualisieren(spielId) {
+    const staende = Array.from(beamerStaende.values()).filter((e) => e.spiel === spielId);
+    const skala = balkenSkala(staende);
+    staende.forEach((e) => {
+      const score = $(`#score-${spielId}-${e.id}`);
+      if (score) score.textContent = e.richtig;
+      const r = $(`#balken-${spielId}-${e.id}-richtig`);
+      const f = $(`#balken-${spielId}-${e.id}-falsch`);
+      if (r) r.style.width = `${Math.min(100, (e.richtig / skala) * 100)}%`;
+      if (f) f.style.width = `${Math.min(100, (e.falsch / skala) * 100)}%`;
+    });
+  }
+
+  // Finale: Stand in der Mitte, Balken wachsen von unten nach oben
+  function finaleMitteHtml(teilnehmer) {
+    return `<div class="finale-mitte">${teilnehmer.map((tn) => `
+      <div class="finale-saeule">
+        <div class="finale-punkte" data-stand="punkte-${tn.id}">0</div>
+        <div class="finale-saeule-rahmen">
+          <div class="finale-saeule-teil falsch" data-stand="saeule-${tn.id}-falsch"></div>
+          <div class="finale-saeule-teil richtig" data-stand="saeule-${tn.id}-richtig"></div>
+        </div>
+        <div class="finale-saeule-emoji">${tn.emoji}</div>
+        <div class="finale-fehler" data-stand="fehler-${tn.id}"></div>
+      </div>`).join('')}</div>`;
+  }
+
+  // Live- und Ergebnis-Bildschirm haben je eigene Säulen, daher nur im übergebenen Bereich suchen
+  function finaleMitteAktualisieren(bereich, staende) {
+    const skala = balkenSkala(staende);
+    staende.forEach((e) => {
+      const punkte = bereich.querySelector(`[data-stand="punkte-${e.id}"]`);
+      if (!punkte) return;
+      punkte.textContent = e.richtig || 0;
+      bereich.querySelector(`[data-stand="fehler-${e.id}"]`).textContent = `${e.falsch || 0} Fehler`;
+      bereich.querySelector(`[data-stand="saeule-${e.id}-richtig"]`).style.height = `${Math.min(100, ((e.richtig || 0) / skala) * 100)}%`;
+      bereich.querySelector(`[data-stand="saeule-${e.id}-falsch"]`).style.height = `${Math.min(100, ((e.falsch || 0) / skala) * 100)}%`;
+    });
+  }
+
+  // -------------------------------------------------------------------
   // Vorschau rendern
   // -------------------------------------------------------------------
   function vorschauRendern(runde) {
@@ -633,46 +759,29 @@
     if (!raster) return;
     raster.innerHTML = '';
 
-    spieleSortieren(runde.spiele).forEach((sp, idx) => {
+    freilosLeisteRendern(raster, runde.spiele);
+    runde.spiele.filter((sp) => !sp.freilos).forEach((sp, idx) => {
       const karte = document.createElement('div');
-      karte.className = `duell-karte${sp.freilos ? ' ist-freilos' : ''}`;
-
-      const titel = sp.typ === 'finale'
-        ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
-        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>`
-          : sp.freilos ? '<div class="grau klein">Freilos · übt ohne Wertung</div>'
-            : `<div class="grau klein">Spiel ${idx + 1}</div>`);
-
+      const titel = `<div class="karte-titel">${spielTitel(sp, idx)}</div>`;
       if (sp.teilnehmer.length > 2) {
-        let spielerHtml = '<div class="gruppe-teilnehmer-liste mt-1">';
-        sp.teilnehmer.forEach((tn) => {
-          spielerHtml += `<div><span class="emoji">${tn.emoji}</span> ${escapeHtml(tn.name)}</div>`;
-        });
-        spielerHtml += '</div>';
-        karte.innerHTML = `${titel}${spielerHtml}`;
-        raster.appendChild(karte);
-        return;
+        karte.className = 'gruppen-karte';
+        karte.innerHTML = `${titel}<div class="gruppen-liste" data-verhaeltnis="7">${sp.teilnehmer.map((tn) => `
+          <div class="gruppen-zeile"><div class="gruppen-inhalt nur-name">
+            <span class="gruppen-name">${tn.emoji} ${escapeHtml(tn.name)}</span>
+          </div></div>`).join('')}</div>`;
+      } else {
+        const offen = { name: 'Offen', emoji: '❓' };
+        karte.className = 'paar-karte';
+        karte.innerHTML = `<div class="paar-inhalt">${titel}
+          <div class="paar-zeile">
+            ${paarSeiteHtml(sp.teilnehmer[0] || offen)}
+            <div class="paar-mitte vs">VS</div>
+            ${paarSeiteHtml(sp.teilnehmer[1] || offen, '', 'rechts')}
+          </div></div>`;
       }
-
-      const t1 = sp.teilnehmer[0] || { name: 'Offen', emoji: '❓' };
-      const t2 = sp.teilnehmer[1] || (sp.freilos ? { name: 'Freilos', emoji: '✨' } : { name: 'Offen', emoji: '❓' });
-
-      karte.innerHTML = `
-        ${titel}
-        <div class="duell-kontrahenten">
-          <div class="spieler-name-box">
-            <span class="emoji">${t1.emoji}</span>
-            <span>${escapeHtml(t1.name)}</span>
-          </div>
-          <div class="duell-vs">vs.</div>
-          <div class="spieler-name-box rechts">
-            <span>${escapeHtml(t2.name)}</span>
-            <span class="emoji">${t2.emoji}</span>
-          </div>
-        </div>
-      `;
       raster.appendChild(karte);
     });
+    rasterAktivieren(raster);
   }
 
   function kindGegnerInfoRendern(runde) {
@@ -871,6 +980,7 @@
     if (!liste || !sp) return;
     liste.className = 'live-spiele-liste finale-arena';
     liste.innerHTML = '';
+    freilosLeisteRendern(liste, []);
 
     const zeitModus = istZeitModusAktiv();
     const zielAnzahl = (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10;
@@ -879,10 +989,7 @@
 
     sp.teilnehmer.forEach((tn, idx) => {
       if (idx === 1) {
-        const vs = document.createElement('div');
-        vs.className = 'finale-vs';
-        vs.textContent = 'VS';
-        liste.appendChild(vs);
+        liste.insertAdjacentHTML('beforeend', finaleMitteHtml(sp.teilnehmer));
       }
       const eintrag = beamerStaende.get(tn.id) || {
         id: tn.id,
@@ -902,7 +1009,6 @@
             <span>${tn.emoji}</span>
             <span>${escapeHtml(tn.name)}</span>
           </div>
-          <div class="finale-stand" id="finale-stand-${tn.id}">✅ ${eintrag.richtig} · ❌ ${eintrag.falsch}</div>
         </div>
         <div class="finale-fortschritt fortschritt" id="finale-fortschritt-${tn.id}">
           ${entscheidungAufgabe
@@ -925,6 +1031,7 @@
       `;
       liste.appendChild(ger);
     });
+    finaleMitteAktualisieren(liste, Array.from(beamerStaende.values()));
   }
 
   function finaleBlitz(id, ok) {
@@ -990,121 +1097,45 @@
       return;
     }
 
-    const aktiveDuelle = spiele.filter((sp) => !sp.freilos && sp.teilnehmer && sp.teilnehmer.length <= 2).length;
-    liste.className = `live-spiele-liste${aktiveDuelle >= 4 ? ' kompakt-raster' : ''}`;
-
-    spiele.forEach((sp) => {
-      if (sp.freilos) {
-        const t1 = sp.teilnehmer[0] || { name: '-', emoji: '❓' };
-        const zeile = document.createElement('div');
-        zeile.className = 'live-freilos-zeile';
-        zeile.id = `live-spiel-${sp.id}`;
-        zeile.innerHTML = `
-          <span>✨ ${t1.emoji} ${escapeHtml(t1.name)}</span>
-          <span>Freilos · übt ohne Wertung</span>
-        `;
-        liste.appendChild(zeile);
-        return;
+    liste.className = 'live-spiele-liste spiele-raster';
+    freilosLeisteRendern(liste, spiele);
+    spiele.filter((sp) => !sp.freilos).forEach((sp, idx) => {
+      const karte = document.createElement('div');
+      karte.id = `live-spiel-${sp.id}`;
+      const titel = `<div class="karte-titel">${spielTitel(sp, idx)}</div>`;
+      if (sp.teilnehmer.length > 2) {
+        karte.className = 'gruppen-karte';
+        karte.innerHTML = `${sp.gruppeNr ? titel : ''}<div class="gruppen-liste" data-verhaeltnis="11">${sp.teilnehmer.map((tn) => `
+          <div class="gruppen-zeile"><div class="gruppen-inhalt">
+            <span class="gruppen-name">${tn.emoji} ${escapeHtml(tn.name)}</span>
+            ${balkenHtml(sp.id, tn.id)}
+            <span class="gruppen-wert" id="score-${sp.id}-${tn.id}">0</span>
+          </div></div>`).join('')}</div>`;
+      } else {
+        const t1 = sp.teilnehmer[0] || { id: 't1', name: '-', emoji: '❓' };
+        const t2 = sp.teilnehmer[1] || { id: 't2', name: '-', emoji: '❓' };
+        karte.className = 'paar-karte';
+        karte.innerHTML = `<div class="paar-inhalt">
+          <div class="paar-zeile">
+            ${paarSeiteHtml(t1)}
+            <div class="paar-mitte"><span id="score-${sp.id}-${t1.id}">0</span><i>:</i><span id="score-${sp.id}-${t2.id}">0</span></div>
+            ${paarSeiteHtml(t2, '', 'rechts')}
+          </div>
+          <div class="paar-balken">${balkenHtml(sp.id, t1.id)}${balkenHtml(sp.id, t2.id)}</div>
+        </div>`;
       }
-
-      if (sp.teilnehmer && sp.teilnehmer.length > 2) {
-        const kasten = document.createElement('div');
-        kasten.className = 'live-mehrspieler-kasten';
-        kasten.id = `live-spiel-${sp.id}`;
-        if (sp.gruppeNr) {
-          const ueberschrift = document.createElement('div');
-          ueberschrift.className = 'grau klein fett';
-          ueberschrift.textContent = `Gruppe ${sp.gruppeNr}`;
-          kasten.appendChild(ueberschrift);
-        }
-        sp.teilnehmer.forEach((tn) => {
-          const st = (sp.stand && sp.stand[tn.id]) || { richtig: 0, falsch: 0, index: 0 };
-          const z = document.createElement('div');
-          z.className = 'live-spieler-zeile';
-          z.innerHTML = `
-            <div class="spieler-name-box">
-              <span class="emoji">${tn.emoji}</span>
-              <span>${escapeHtml(tn.name)}</span>
-            </div>
-            <div class="fortschritt-balken-rahmen">
-              <div id="balken-${sp.id}-${tn.id}-richtig" class="fortschritt-segment richtig" style="width: 0%"></div>
-              <div id="balken-${sp.id}-${tn.id}-falsch" class="fortschritt-segment falsch" style="width: 0%"></div>
-            </div>
-            <div class="duell-score text-rechts">
-              <span id="score-${sp.id}-${tn.id}">${st.richtig}</span>
-            </div>
-          `;
-          kasten.appendChild(z);
-        });
-        liste.appendChild(kasten);
-        return;
-      }
-
-      const zeile = document.createElement('div');
-      zeile.className = 'live-duell-zeile';
-      zeile.id = `live-spiel-${sp.id}`;
-
-      const t1 = sp.teilnehmer[0] || { id: 't1', name: '-', emoji: '❓' };
-      const t2 = sp.teilnehmer[1] || { id: 't2', name: '-', emoji: '❓' };
-
-      const st1 = (sp.stand && sp.stand[t1.id]) || { richtig: 0, falsch: 0, index: 0 };
-      const st2 = (sp.stand && sp.stand[t2.id]) || { richtig: 0, falsch: 0, index: 0 };
-
-      zeile.innerHTML = `
-        <div class="spieler-name-box">
-          <span class="emoji">${t1.emoji}</span>
-          <span>${escapeHtml(t1.name)}</span>
-        </div>
-        <div class="duell-balken-mitte">
-          <div class="fortschritt-balken-rahmen">
-            <div id="balken-${sp.id}-${t1.id}-richtig" class="fortschritt-segment richtig" style="width: 0%"></div>
-            <div id="balken-${sp.id}-${t1.id}-falsch" class="fortschritt-segment falsch" style="width: 0%"></div>
-          </div>
-          <div class="duell-score" id="score-${sp.id}">
-            <span id="score-${sp.id}-${t1.id}">${st1.richtig}</span> : <span id="score-${sp.id}-${t2.id}">${st2.richtig}</span>
-          </div>
-          <div class="fortschritt-balken-rahmen">
-            <div id="balken-${sp.id}-${t2.id}-richtig" class="fortschritt-segment richtig" style="width: 0%"></div>
-            <div id="balken-${sp.id}-${t2.id}-falsch" class="fortschritt-segment falsch" style="width: 0%"></div>
-          </div>
-        </div>
-        <div class="spieler-name-box rechts">
-          <span>${escapeHtml(t2.name)}</span>
-          <span class="emoji">${t2.emoji}</span>
-        </div>
-      `;
-      liste.appendChild(zeile);
+      liste.appendChild(karte);
+      balkenAktualisieren(sp.id);
     });
+    rasterAktivieren(liste);
 
     schnellsterAktualisieren();
   }
 
   function fortschrittAktualisieren(daten) {
     const { spiel, id, index, richtig, falsch } = daten;
-    const scoreElem = $(`#score-${spiel}-${id}`);
-    if (scoreElem) scoreElem.textContent = richtig;
-
     const istZeitModus = aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.art === 'zeit';
-    let zielAnzahl = 10;
-    if (istZeitModus) {
-      const scoreElems = $$(`[id^="score-${spiel}-"]`);
-      let maxScore = 5;
-      scoreElems.forEach((el) => {
-        const val = Number.parseInt(el.textContent) || 0;
-        if (val > maxScore) maxScore = val;
-      });
-      zielAnzahl = maxScore;
-    } else {
-      zielAnzahl = (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10;
-    }
-
-    const pRichtig = Math.min(100, (richtig / zielAnzahl) * 100);
-    const pFalsch = Math.min(100, (falsch / zielAnzahl) * 100);
-
-    const bRichtig = $(`#balken-${spiel}-${id}-richtig`);
-    const bFalsch = $(`#balken-${spiel}-${id}-falsch`);
-    if (bRichtig) bRichtig.style.width = `${pRichtig}%`;
-    if (bFalsch) bFalsch.style.width = `${pFalsch}%`;
+    const zielAnzahl = (aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.anzahl) || 10;
 
     // Beamer: aktuellen Stand & Aufgabe aktualisieren
     if (rolle === 'leitung' || rolle === 'zuschauer') {
@@ -1125,8 +1156,7 @@
 
       const liveListe = $('#live-spiele-liste');
       if (liveListe && liveListe.classList.contains('finale-arena')) {
-        const standEl = $(`#finale-stand-${id}`);
-        if (standEl) standEl.textContent = `✅ ${richtig} · ❌ ${falsch}`;
+        finaleMitteAktualisieren(liveListe, Array.from(beamerStaende.values()));
         const fortEl = $(`#finale-fortschritt-${id}`);
         if (fortEl) {
           fortEl.innerHTML = finaleFortschrittHtml(id, eintrag, zielAnzahl, istZeitModus, finaleVerlauf.get(id));
@@ -1143,6 +1173,7 @@
         }
         if (typeof daten.letzteRichtig === 'boolean') finaleBlitz(id, daten.letzteRichtig);
       } else {
+        balkenAktualisieren(spiel);
         schnellsterAktualisieren(id, daten.letzteRichtig);
       }
     }
@@ -1203,6 +1234,43 @@
     return runde.stufe === 'finale' || (Array.isArray(runde.spiele) && runde.spiele.some((sp) => sp.typ === 'finale'));
   }
 
+  function entscheidungOffen(sp) {
+    return Boolean(sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung);
+  }
+
+  function siegerGrundHtml(sp) {
+    if (entscheidungOffen(sp)) return '<div class="karte-grund">⚡ Entscheidung läuft …</div>';
+    if (!sp.siegerGrund || !sp.siegerGrund.text) return '';
+    return `<div class="karte-grund">${siegerGrundIcon(sp.siegerGrund.art)} ${escapeHtml(sp.siegerGrund.text)}</div>`;
+  }
+
+  // Fehler und Zeit – die Zahl der richtigen Aufgaben steht groß in der Mitte
+  function ergebnisDetailText(e, sp) {
+    if (e.kampflos || e.nichtAngetreten) return ergebnisWertText(e, sp);
+    const fehler = `${e.falsch || 0} Fehler`;
+    if (!istZeitModusAktiv()) return `${fehler} · ${String(e.zeit).replace('.', ',')} s`;
+    return e.punkte !== e.richtig ? `${fehler} → ${e.punkte} Pkt.` : fehler;
+  }
+
+  function ergebnisSeiteHtml(sp, tn, klasse = '') {
+    const e = (sp.ergebnis || []).find((x) => x.id === tn.id);
+    const gewonnen = Boolean(e && e.platz === 1 && !entscheidungOffen(sp));
+    const zusatz = e ? `<span class="paar-detail">${escapeHtml(ergebnisDetailText(e, sp))}</span>` : '';
+    return paarSeiteHtml(tn, zusatz, `${klasse} ${gewonnen ? 'sieger' : (entscheidungOffen(sp) ? '' : 'verlierer')}`);
+  }
+
+  function ergebnisStandHtml(sp) {
+    const werte = sp.teilnehmer.map((tn) => (sp.ergebnis || []).find((x) => x.id === tn.id));
+    if (werte.some((e) => !e || e.kampflos)) return '–';
+    return `<span>${werte[0].richtig}</span><i>:</i><span>${werte[1].richtig}</span>`;
+  }
+
+  function finaleErgebnisRendern(raster, sp) {
+    const [t1, t2] = sp.teilnehmer;
+    raster.innerHTML = `${ergebnisSeiteHtml(sp, t1)}${finaleMitteHtml(sp.teilnehmer)}${ergebnisSeiteHtml(sp, t2)}${siegerGrundHtml(sp)}`;
+    finaleMitteAktualisieren(raster, sp.ergebnis || []);
+  }
+
   function ergebnisRendern(runde) {
     if (!runde) return;
     const titelEl = $('#ergebnis-titel');
@@ -1217,40 +1285,43 @@
     if (!raster) return;
     raster.innerHTML = '';
 
-    spieleSortieren(runde.spiele).forEach((sp, idx) => {
+    freilosLeisteRendern(raster, runde.spiele);
+    const spiele = runde.spiele.filter((sp) => !sp.freilos);
+    raster.className = istFinaleLive(runde) ? 'spiele-raster finale-ergebnis' : 'spiele-raster';
+    if (istFinaleLive(runde)) {
+      finaleErgebnisRendern(raster, spiele[0]);
+      return;
+    }
+
+    spiele.forEach((sp, idx) => {
       const karte = document.createElement('div');
-      karte.className = `duell-karte${sp.freilos ? ' ist-freilos' : ''}`;
-
       const erg = sp.ergebnis || [];
-      const titel = sp.typ === 'finale'
-        ? '<div class="grau klein fett text-blau">🏆 Finale</div>'
-        : (sp.gruppeNr ? `<div class="grau klein fett">Gruppe ${sp.gruppeNr}</div>`
-          : sp.freilos ? '<div class="grau klein">Freilos</div>'
-            : `<div class="grau klein">Spiel ${idx + 1}</div>`);
-
-      let html = titel;
-      erg.forEach((e) => {
-        const tn = (sp.teilnehmer || []).find((t) => (typeof t === 'string' ? t === e.id : t.id === e.id));
-        const name = tn ? (tn.name || tn.id) : e.id;
-        const emoji = tn ? (tn.emoji || '👤') : '👤';
-        const istGewinner = e.platz === 1;
-        html += `
-          <div class="duell-kontrahenten ${istGewinner ? 'text-gruen fett' : 'grau'}">
-            <span>${istGewinner ? '👑 ' : ''}${emoji} ${escapeHtml(name)}</span>
-            <span>${escapeHtml(ergebnisWertText(e, sp))}</span>
+      const titel = `<div class="karte-titel">${spielTitel(sp, idx)}</div>`;
+      if (sp.teilnehmer.length > 2) {
+        karte.className = 'gruppen-karte';
+        karte.innerHTML = `${sp.gruppeNr ? titel : ''}<div class="gruppen-liste" data-verhaeltnis="11">${erg.map((e) => {
+          const tn = sp.teilnehmer.find((t) => t.id === e.id) || { name: e.id, emoji: '👤' };
+          return `<div class="gruppen-zeile${e.platz === 1 ? ' sieger' : ''}"><div class="gruppen-inhalt ergebnis">
+            <span class="gruppen-platz">${e.platz}.</span>
+            <span class="gruppen-name">${tn.emoji} ${escapeHtml(tn.name)}</span>
+            <span class="gruppen-detail">${escapeHtml(ergebnisWertText(e, sp))}</span>
+          </div></div>`;
+        }).join('')}</div>${siegerGrundHtml(sp)}`;
+      } else {
+        const [t1, t2] = sp.teilnehmer;
+        karte.className = 'paar-karte';
+        karte.innerHTML = `<div class="paar-inhalt">
+          <div class="paar-zeile">
+            ${ergebnisSeiteHtml(sp, t1)}
+            <div class="paar-mitte">${ergebnisStandHtml(sp)}</div>
+            ${ergebnisSeiteHtml(sp, t2, 'rechts')}
           </div>
-        `;
-      });
-      if (sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung) {
-        html += '<div class="klein fett text-blau mt-1">⚡ Entscheidung läuft …</div>';
-      } else if (sp.siegerGrund && sp.siegerGrund.text && erg[0]) {
-        const siegerTn = (sp.teilnehmer || []).find((t) => (typeof t === 'string' ? t === erg[0].id : t.id === erg[0].id));
-        const siegerName = siegerTn ? (siegerTn.name || siegerTn.id) : erg[0].id;
-        html += `<div class="sieger-grund">${siegerGrundIcon(sp.siegerGrund.art)} ${escapeHtml(siegerName)} gewinnt: ${escapeHtml(sp.siegerGrund.text)}</div>`;
+          ${siegerGrundHtml(sp)}
+        </div>`;
       }
-      karte.innerHTML = html;
       raster.appendChild(karte);
     });
+    rasterAktivieren(raster);
   }
 
   // -------------------------------------------------------------------

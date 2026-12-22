@@ -296,8 +296,6 @@
   flex-direction: column;
   padding: 1rem 1.8rem;
   box-sizing: border-box;
-  max-width: 1400px;
-  margin: 0 auto;
   width: 100%;
 }
 
@@ -478,66 +476,196 @@
 }
 .kind-chip .loeschen-btn:hover { color: #ef4444; }
 
-/* Duelle / Spiele Raster */
+/* Vorschau, Live und Ergebnis füllen genau den Bildschirm */
+.beamer-voll.aktiv {
+  flex: none;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.beamer-voll .beamer-layout { min-height: 0; }
+.beamer-voll .beamer-kopf .untertitel { margin-bottom: 0; }
+.beamer-voll .beamer-fuss { margin-top: 0; padding-top: 0.8rem; }
+
+/* Karten-Raster: --spalten/--zeilen setzt rasterEinpassen() in turnier.js */
 .spiele-raster {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 0.7rem;
-  margin-top: 0.5rem;
+  grid-template-columns: repeat(var(--spalten, 1), minmax(0, 1fr));
+  grid-auto-rows: minmax(84px, 1fr);
+  gap: 0.8rem;
   overflow-y: auto;
-  flex: 1;
-  align-content: start;
 }
 
-.duell-karte {
+.paar-karte,
+.gruppen-karte {
   background: white;
-  border-radius: 0.85rem;
-  padding: 0.65rem 0.9rem;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.06);
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.duell-karte.ist-freilos {
-  background: #f8fafc;
-  opacity: 0.82;
-  border: 1px dashed #cbd5e1;
-  box-shadow: none;
-}
-
-.duell-kontrahenten {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 1.05rem;
-  font-weight: bold;
-}
-
-.duell-vs {
-  font-size: 0.9rem;
-  color: #94a3b8;
-  font-weight: normal;
-  padding: 0 0.35rem;
-}
-
-.spieler-name-box {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex: 1;
+  border-radius: 1.1rem;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.07);
+  overflow: hidden;
   min-width: 0;
 }
 
-.spieler-name-box span:not(.emoji) {
+/* Schrift wächst mit der Karte (Container-Einheiten) */
+.paar-karte { container-type: size; }
+
+.paar-inhalt {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 2cqh 1.8cqw;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25em;
+  font-size: min(4.8cqw, 20cqh);
+}
+
+.karte-titel {
+  font-size: 0.6em;
+  font-weight: 700;
+  color: #64748b;
+  text-align: center;
+}
+
+.paar-zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.3em;
+}
+
+.paar-seite {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.4em;
+  font-weight: 800;
+  border-radius: 0.5em;
+  padding: 0.2em 0.4em;
+  min-width: 0;
+}
+
+.paar-seite.rechts { grid-template-columns: minmax(0, 1fr) auto; text-align: right; }
+.paar-seite.rechts .paar-emoji { grid-column: 2; grid-row: 1; }
+.paar-seite.rechts .paar-name { grid-column: 1; grid-row: 1; }
+.paar-emoji { font-size: 1.4em; line-height: 1.2; white-space: nowrap; }
+/* Schrift so weit verkleinern, dass das längste Wort (--zeichen) in eine Zeile passt */
+.paar-name {
+  font-size: min(1em, calc(var(--platz, 25cqw) / (0.64 * var(--zeichen, 8))));
+  overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+.paar-detail { grid-column: 1 / -1; font-size: 0.62em; font-weight: 700; color: #475569; white-space: nowrap; }
+
+.paar-seite.sieger { background: #dcfce7; color: #166534; }
+.paar-seite.sieger .paar-emoji { position: relative; }
+.paar-seite.sieger .paar-emoji::before {
+  content: '👑';
+  position: absolute;
+  top: -0.8em;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.6em;
+}
+.paar-seite.sieger .paar-detail { color: #166534; }
+.paar-seite.verlierer { color: #64748b; }
+
+.paar-mitte {
+  font-size: 1.7em;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.paar-mitte i { font-style: normal; color: #94a3b8; margin: 0 0.15em; }
+.paar-mitte.vs { font-size: 1em; color: #94a3b8; }
+
+.paar-balken { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; }
+.paar-balken .fortschritt-balken-rahmen { height: 0.6em; }
+/* Rechter Balken wächst gespiegelt vom Rand zur Mitte */
+.paar-balken .fortschritt-balken-rahmen:last-child { flex-direction: row-reverse; }
+
+.karte-grund {
+  font-size: 0.55em;
+  font-weight: 600;
+  color: #1e40af;
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.spieler-name-box.rechts {
-  justify-content: flex-end;
+/* Hohe Karten (wenige Paare): Bild über dem Namen */
+@container (max-aspect-ratio: 5/2) {
+  .paar-inhalt { font-size: min(5cqw, 12cqh); }
+  .paar-seite, .paar-seite.rechts { display: flex; flex-direction: column; text-align: center; padding: 0.5em; }
+  .paar-emoji { font-size: 2.4em; }
+  .paar-name { --platz: 36cqw; max-width: 100%; }
 }
+
+/* Gruppen und Sprint: Liste, bei vielen Teilnehmern mehrspaltig */
+.gruppen-karte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem 1rem;
+  min-height: 0;
+}
+
+.gruppen-karte .karte-titel { font-size: 1.2rem; }
+.gruppen-karte .karte-grund { font-size: 1.1rem; }
+
+.gruppen-liste {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(var(--spalten, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--zeilen, 1), minmax(0, 1fr));
+  gap: 0.3rem 1.2rem;
+}
+
+.gruppen-zeile { container-type: size; border-radius: 0.6rem; }
+.gruppen-zeile.sieger { background: #dcfce7; color: #166534; }
+
+.gruppen-inhalt {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 11em minmax(0, 1fr) 2em;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0 0.4em;
+  box-sizing: border-box;
+  font-size: min(3.8cqw, 52cqh, 3rem);
+  font-weight: 700;
+}
+
+.gruppen-inhalt.nur-name { grid-template-columns: minmax(0, 1fr); font-size: min(7cqw, 52cqh, 3.4rem); }
+.gruppen-inhalt.ergebnis { grid-template-columns: 1.8em minmax(0, 1fr) auto; }
+.gruppen-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gruppen-wert { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
+.gruppen-detail { font-size: 0.75em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gruppen-inhalt .fortschritt-balken-rahmen { height: 0.6em; }
+
+.freilos-leiste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1.2rem;
+  margin-top: 0.7rem;
+  padding: 0.45rem 1rem;
+  background: #f8fafc;
+  border: 1px dashed #94a3b8;
+  border-radius: 0.8rem;
+  font-size: 1.1rem;
+  color: #475569;
+}
+
+.freilos-leiste.versteckt { display: none; }
+.freilos-name { font-weight: 700; }
 
 /* Schnellster Spieler Banner */
 .live-schnellster {
@@ -611,92 +739,17 @@
 }
 
 /* Live-Balken */
-.live-spiele-liste {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  overflow-y: auto;
-  flex: 1;
-}
-
-@media (min-width: 1050px) {
-  .live-spiele-liste.kompakt-raster {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
-    gap: 0.55rem;
-  }
-}
-
-.live-duell-zeile {
-  background: white;
-  border-radius: 0.85rem;
-  padding: 0.55rem 0.9rem;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.05);
-  display: grid;
-  grid-template-columns: 1.15fr 1.8fr 1.15fr;
-  align-items: center;
-  gap: 0.6rem;
-  font-size: 1.05rem;
-  font-weight: bold;
-}
-
-.live-freilos-zeile {
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
-  border-radius: 0.75rem;
-  padding: 0.45rem 0.9rem;
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: #64748b;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.live-mehrspieler-kasten {
-  background: white;
-  border-radius: 1rem;
-  padding: 0.9rem 1.1rem;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.live-spieler-zeile {
-  display: grid;
-  grid-template-columns: 200px 1fr 60px;
-  align-items: center;
-  gap: 0.8rem;
-  font-size: 1.1rem;
-  font-weight: bold;
-}
-
-.duell-balken-mitte {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .fortschritt-balken-rahmen {
-  flex: 1;
   height: 18px;
   background: #e2e8f0;
-  border-radius: 10px;
+  border-radius: 999px;
   overflow: hidden;
   display: flex;
 }
 
+.fortschritt-segment { width: 0; transition: width 0.3s; }
 .fortschritt-segment.richtig { background: #22c55e; }
 .fortschritt-segment.falsch { background: #ef4444; }
-
-.duell-score {
-  font-family: monospace;
-  font-size: 1.15rem;
-  white-space: nowrap;
-}
 
 /* Finale: zwei simulierte Bildschirme nebeneinander */
 .live-spiele-liste.finale-arena {
@@ -709,12 +762,67 @@
   overflow: visible;
 }
 
-.finale-vs {
-  font-size: 1.8rem;
-  font-weight: 900;
-  color: #64748b;
-  align-self: center;
+/* Stand in der Mitte: zwei Säulen, die von unten nach oben wachsen */
+.finale-mitte {
+  display: grid;
+  grid-template-columns: repeat(2, clamp(80px, 9vw, 190px));
+  gap: clamp(0.8rem, 1.6vw, 2rem);
+  min-height: 0;
 }
+
+.finale-saeule {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+}
+
+.finale-punkte {
+  font-size: clamp(3rem, 6vw, 7rem);
+  font-weight: 900;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.finale-saeule-rahmen {
+  flex: 1;
+  min-height: 120px;
+  width: 100%;
+  background: #e2e8f0;
+  border-radius: 1rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.finale-saeule-teil { height: 0; transition: height 0.4s ease-out; }
+.finale-saeule-teil.richtig { background: #22c55e; }
+.finale-saeule-teil.falsch { background: #ef4444; }
+.finale-saeule-emoji { font-size: clamp(2rem, 3.5vw, 4rem); line-height: 1.3; }
+.finale-fehler { font-size: clamp(1rem, 1.3vw, 1.5rem); font-weight: 700; color: #64748b; white-space: nowrap; }
+
+/* Ergebnis des Finales: dieselben Säulen, links und rechts die Finalisten */
+.spiele-raster.finale-ergebnis {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 1rem 2rem;
+}
+
+.finale-ergebnis .paar-seite {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  background: white;
+  border-radius: 1.5rem;
+  font-size: clamp(1.6rem, 3vw, 3.4rem);
+}
+
+.finale-ergebnis .paar-seite.sieger { background: #dcfce7; }
+.finale-ergebnis .paar-emoji { font-size: 2.6em; }
+.finale-ergebnis .paar-name { --platz: 33vw; max-width: 100%; }
+.finale-ergebnis .karte-grund { grid-column: 1 / -1; font-size: clamp(1.1rem, 1.6vw, 1.8rem); white-space: normal; }
 
 .finale-geraet {
   background: #eef3ff;
@@ -761,17 +869,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.finale-stand {
-  background: white;
-  border-radius: 999px;
-  padding: 0.3rem 0.85rem;
-  font-size: 1.1rem;
-  font-weight: 800;
-  box-shadow: 0 2px 6px rgba(31,42,68,0.12);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .finale-fortschritt {
@@ -843,13 +940,28 @@
 }
 
 @media (max-width: 820px) {
-  .live-spiele-liste.finale-arena {
-    grid-template-columns: 1fr;
+  .beamer-voll.aktiv {
+    height: auto;
+    overflow: visible;
   }
-  .finale-vs {
-    justify-self: center;
+  .spiele-raster {
+    grid-auto-rows: minmax(130px, 1fr);
+  }
+  .gruppen-liste {
+    grid-template-rows: repeat(var(--zeilen, 1), minmax(36px, 1fr));
+  }
+  .live-spiele-liste.finale-arena,
+  .spiele-raster.finale-ergebnis {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+  }
+  .finale-mitte {
+    justify-content: center;
+    min-height: 300px;
   }
 }
+
+.live-titel-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; }
 
 .live-uhr {
   font-size: 1.8rem;
@@ -1087,6 +1199,40 @@ body.rechnen-aktiv #app-container {
   #screen-rechnen .tastatur .nebenknopf {
     font-size: 22px;
   }
+}
+
+/* Siegerehrung am Beamer: Podest links, Rangliste rechts, Knöpfe immer sichtbar */
+@media screen and (min-width: 1000px) {
+  #screen-siegerehrung.aktiv {
+    flex: none;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  #screen-siegerehrung .beamer-layout {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1.3fr) minmax(0, 1fr);
+    column-gap: 2rem;
+    min-height: 0;
+  }
+  #screen-siegerehrung .beamer-kopf,
+  #screen-siegerehrung .beamer-fuss { grid-column: 1 / -1; }
+  #screen-siegerehrung .beamer-kopf { justify-content: center; }
+  #screen-siegerehrung .beamer-kopf .untertitel { margin-bottom: 0; }
+  #screen-siegerehrung .beamer-fuss { padding-top: 0.8rem; }
+  #screen-siegerehrung .podest-container { height: auto; margin: 0; }
+  #screen-siegerehrung .podest-platz { width: min(30%, 260px); }
+  .sockel-1 { height: 34vh; }
+  .sockel-2 { height: 24vh; }
+  .sockel-3 { height: 16vh; }
+  #screen-siegerehrung .tabelle-box {
+    background: white;
+    border-radius: 1.1rem;
+    padding: 0.8rem 1.2rem;
+    overflow-y: auto;
+  }
+  #screen-siegerehrung .tabelle-box h2 { margin: 0; }
+  #screen-siegerehrung .turnier-tabelle { margin: 0.4rem 0 0; max-width: none; }
 }
 
 /* Druck-Stylesheet für die Siegerehrung der Lehrkraft */
