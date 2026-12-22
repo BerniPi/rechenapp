@@ -1,5 +1,5 @@
 // Weihnachtstheme: jedes Jahr von 15. bis 24. Dezember (Uhr des Geräts).
-// Eigenständig – hängt sich nur an Klassen/IDs aus index.html und an Ton.jubel, app.js weiß nichts davon.
+// Eigenständig – hängt sich nur an Klassen/IDs aus index.html bzw. turnier.html und an Ton.jubel, app.js und turnier.js wissen nichts davon.
 // Zum Ansehen außerhalb der Zeit: index.html?weihnachten=1 (0 = aus).
 const Weihnachten = {
   VON: 15,

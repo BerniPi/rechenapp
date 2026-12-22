@@ -9,7 +9,7 @@ html:has(body.weihnachten) { background: linear-gradient(#8fb8e8, #d3e5fa) fixed
 .weihnachten .chips button.an { background: #c42b3a; border-color: #8f1522; }
 
 /* Platz für die Lichterkette; Rechenrunde und Spiele bleiben frei davon */
-.weihnachten .screen:not(#runde):not(#spiel) { padding-top: calc(max(12px, env(safe-area-inset-top)) + 30px); }
+.weihnachten:not(.turnier-body) .screen:not(#runde):not(#spiel) { padding-top: calc(max(12px, env(safe-area-inset-top)) + 30px); }
 
 /* ---------- Schnee und Landschaft (hinter allem) ---------- */
 .wn-schnee, .wn-boden { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
@@ -81,7 +81,7 @@ html:has(body.weihnachten) { background: linear-gradient(#8fb8e8, #d3e5fa) fixed
 }
 
 /* ---------- Nikolausmützen und Schneehauben ---------- */
-.weihnachten .benutzer-karte, .weihnachten .wer, .weihnachten .knopf.gross { position: relative; }
+.weihnachten .benutzer-karte, .weihnachten .wer, .weihnachten .knopf.gross, .weihnachten .knopf.riesig { position: relative; }
 .weihnachten .wer { overflow: visible; }
 .weihnachten .benutzer-karte::before, .weihnachten .wer::before {
   content: "";
@@ -91,7 +91,7 @@ html:has(body.weihnachten) { background: linear-gradient(#8fb8e8, #d3e5fa) fixed
 }
 .weihnachten .benutzer-karte::before { width: 60px; height: 45px; left: 50%; top: -14px; margin-left: -30px; }
 .weihnachten .wer::before { width: 32px; height: 24px; left: 9px; top: -9px; }
-.weihnachten .knopf.gross::before {
+.weihnachten .knopf.gross::before, .weihnachten .knopf.riesig::before {
   content: "";
   position: absolute; left: 6px; right: 6px; top: -5px; height: 16px;
   background: radial-gradient(circle at 50% 0, #fff 14px, transparent 15px) 0 0 / 26px 16px repeat-x;
@@ -119,6 +119,25 @@ html:has(body.weihnachten) { background: linear-gradient(#8fb8e8, #d3e5fa) fixed
 #spiel.aktiv ~ .wn-kette, #spiel.aktiv ~ .wn-schlitten,
 #spiel.aktiv ~ .wn-schnee, #spiel.aktiv ~ .wn-boden, #runde.aktiv ~ .wn-boden { display: none; }
 #runde.aktiv ~ .wn-schnee { opacity: .6; }
+
+/* ---------- Turniermodus (turnier.html) ----------
+   Die Bildschirme stecken dort in #app-container, deshalb :has() statt Geschwister-Selektor. */
+.weihnachten.turnier-body .screen:not(#screen-rechnen):not(#screen-live) { padding-top: calc(env(safe-area-inset-top) + 26px); }
+.weihnachten .beamer-kopf h1, .weihnachten .turnier-karte h1 { color: #b3202e; }
+.weihnachten .beamer-kopf { border-bottom-color: #fff; }
+.weihnachten .beamer-kopf .untertitel, .weihnachten .turnier-adresse { color: #33415e; }
+/* Laufende Runde (Handy und Beamer): nur leiser Schnee hinter den Karten */
+#app-container:has(#screen-rechnen.aktiv, #screen-live.aktiv) ~ .wn-kette,
+#app-container:has(#screen-rechnen.aktiv, #screen-live.aktiv) ~ .wn-schlitten,
+#app-container:has(#screen-rechnen.aktiv, #screen-live.aktiv) ~ .wn-boden { display: none; }
+#app-container:has(#screen-rechnen.aktiv, #screen-live.aktiv) ~ .wn-schnee { opacity: .6; }
+@media (max-width: 1100px) {
+  #app-container:has(#screen-warten.aktiv, #screen-kind-ergebnis.aktiv) ~ .wn-boden > * { display: block; }
+}
+@media print {
+  .wn-schnee, .wn-boden, .wn-kette, .wn-schlitten, .wn-regen { display: none !important; }
+  html:has(body.weihnachten) { background: #fff; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .wn-flocke, .wn-licht::after { animation: none; }
