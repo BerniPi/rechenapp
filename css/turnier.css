@@ -630,6 +630,7 @@
 
 .gruppen-zeile { container-type: size; border-radius: 0.6rem; }
 .gruppen-zeile.sieger { background: #dcfce7; color: #166534; }
+.gruppen-zeile.raus { background: #f1f5f9; color: #64748b; }
 
 .gruppen-inhalt {
   height: 100%;

@@ -67,6 +67,15 @@ function entscheidungAufgabenFuer(runde) {
   return map;
 }
 
+// Wie ist die Runde für ein Kind ausgegangen?
+function ausgangFuer(runde, sp, meinErg) {
+  if (!sp) return 'zuschauer';
+  if (sp.freilos) return 'freilos';
+  if (runde.stufe === 'liga' || runde.stufe === 'gruppe') return runde.stufe;
+  if (runde.stufe === 'cut') return meinErg && !meinErg.raus ? 'weiter' : 'verloren';
+  return meinErg && meinErg.platz === 1 ? 'gewonnen' : 'verloren';
+}
+
 // Rundenende an alle Verbindungen senden
 function rundenendeSenden(t, leitungSchluessel) {
   timerLoeschen(t.code);
@@ -138,18 +147,8 @@ function rundenendeSenden(t, leitungSchluessel) {
           const sp = runde.spiele.find((s) => s.teilnehmer.includes(c.teilnehmerId));
           const meinErg = sp && sp.ergebnis && sp.ergebnis.find((e) => e.id === c.teilnehmerId);
 
-          let ausgang = 'verloren';
-          let hatGespielt = false;
-          if (!sp) {
-            ausgang = 'zuschauer';
-          } else if (sp.freilos) {
-            ausgang = 'freilos';
-          } else {
-            hatGespielt = true;
-            if (runde.stufe === 'liga') ausgang = 'liga';
-            else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
-            else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
-          }
+          const ausgang = ausgangFuer(runde, sp, meinErg);
+          const hatGespielt = Boolean(sp && !sp.freilos);
 
           payload.ich = {
             platz: meinErg ? meinErg.platz : null,
@@ -254,6 +253,7 @@ function rundeFuerAnzeige(t, conn) {
   return {
     nr: runde.nr,
     stufe: runde.stufe,
+    cutRaus: runde.cutRaus || 0,
     start: runde.start,
     dauerMs: runde.dauerMs,
     ende: runde.ende,
@@ -300,20 +300,8 @@ function zustandFuer(t, conn) {
 
       if (t.phase === 'auswertung') {
         const meinErg = sp && sp.ergebnis && sp.ergebnis.find((e) => e.id === conn.teilnehmerId);
-        let ausgang = 'verloren';
-        let hatGespielt = false;
-        if (!sp) {
-          ausgang = 'zuschauer';
-        } else if (sp.freilos) {
-          ausgang = 'freilos';
-        } else {
-          hatGespielt = true;
-          if (runde.stufe === 'liga') ausgang = 'liga';
-          else if (runde.stufe === 'gruppe') ausgang = 'gruppe';
-          else if (meinErg && meinErg.platz === 1) ausgang = 'gewonnen';
-        }
-        daten.ich.ausgang = ausgang;
-        daten.ich.hatGespielt = hatGespielt;
+        daten.ich.ausgang = ausgangFuer(runde, sp, meinErg);
+        daten.ich.hatGespielt = Boolean(sp && !sp.freilos);
         daten.ich.spielPlatz = meinErg ? meinErg.platz : null;
         daten.ich.siegerGrund = (sp && sp.siegerGrund) || null;
         if (meinErg) {

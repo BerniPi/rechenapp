@@ -15,6 +15,9 @@ const MAX_ALTER_MS = 8 * 60 * 60 * 1000; // 8 Stunden absolut
 const PUNKTE_LIGA = [10, 8, 6, 5, 4, 3, 2, 1];
 const PUNKTE_GRUPPE = [5, 3, 2, 1];
 
+// Cut-Formate: Anteil der Letzten (in Prozent), der nach jeder Runde ausscheidet
+const CUT_PROZENT = { cut50: 50, cut40: 40 };
+
 // 4-stelliger Turnier-Code aus H.ZEICHEN ohne verwechselbare Zeichen (0/O, 1/I)
 const ZEICHEN_CODE = H.ZEICHEN || '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 function codeErzeugen() {
@@ -44,8 +47,10 @@ function einstellungenNormalisieren(e = {}) {
 
   const art = e.art === 'zeit' ? 'zeit' : 'aufgaben';
   const anzahl = [5, 10, 20].includes(Number(e.anzahl)) ? Number(e.anzahl) : 10;
-  const sekunden = [30, 60, 120].includes(Number(e.sekunden)) ? Number(e.sekunden) : 60;
-  const format = ['sprint', 'liga', 'gruppen_ko', 'ko'].includes(e.format) ? e.format : 'ko';
+  const format = ['sprint', 'liga', 'gruppen_ko', 'ko', 'cut50', 'cut40'].includes(e.format) ? e.format : 'ko';
+  // 3 und 5 Minuten nur im Sprint, weil es dort nur eine Runde gibt
+  const zeiten = format === 'sprint' ? [30, 60, 120, 180, 300] : [30, 60, 120];
+  const sekunden = zeiten.includes(Number(e.sekunden)) ? Number(e.sekunden) : 60;
   const ligaRunden = Math.min(5, Math.max(3, Number(e.ligaRunden) || 3));
   const gruppenGroesse = Math.min(5, Math.max(3, Number(e.gruppenGroesse) || 4));
   const gruppenRunden = Math.min(3, Math.max(2, Number(e.gruppenRunden) || 2));
@@ -165,6 +170,12 @@ function koBaumErstellen(teilnehmerIds) {
     rundenZahl,
     duelleRunde1,
   };
+}
+
+// Wie viele von n scheiden beim Cut aus? Immer aufgerundet, aber zwei bleiben fürs Finale.
+function cutAnzahl(n, prozent) {
+  if (n <= 2) return 0;
+  return Math.min(n - 2, Math.ceil((n * prozent) / 100));
 }
 
 // Setzliste nach Gruppenphase: Gruppensieger auf obere Setzplätze, Zweite in die entgegengesetzte Baumhälfte
@@ -721,6 +732,52 @@ function beitrittSchliessen(t, leitungSchluessel, offen) {
   return t.offen;
 }
 
+// Cut-Runde eindeutig reihen und die Letzten markieren.
+// Bei Gleichstand zählen die bisherigen Runden, zuletzt das Los. Wer das Turnier verlassen hat, steht hinten.
+function cutAnwenden(t, runde) {
+  const sp = runde.spiele[0];
+  const tnVon = (e) => t.teilnehmer.get(e.id) || {};
+  const los = new Map(mischen(sp.ergebnis.map((e) => e.id)).map((id, i) => [id, i]));
+  const vorher = new Map(sp.ergebnis.map((e) => [e.id, e.platz]));
+  const bilanz = (a, b) => (tnVon(b).gesamtRichtig || 0) - (tnVon(a).gesamtRichtig || 0)
+    || (tnVon(a).gesamtZeit || 0) - (tnVon(b).gesamtZeit || 0);
+  sp.ergebnis.sort((a, b) => Number(Boolean(tnVon(b).aktiv)) - Number(Boolean(tnVon(a).aktiv))
+    || vorher.get(a.id) - vorher.get(b.id)
+    || bilanz(a, b)
+    || los.get(a.id) - los.get(b.id));
+
+  const weiter = sp.ergebnis.length - runde.cutRaus;
+  sp.ergebnis.forEach((e, idx) => {
+    e.platz = idx + 1;
+    e.raus = idx >= weiter || !tnVon(e).aktiv;
+  });
+
+  const letzter = sp.ergebnis[weiter - 1];
+  const erster = sp.ergebnis[weiter];
+  sp.siegerGrund = null;
+  if (letzter && erster && tnVon(erster).aktiv && vorher.get(letzter.id) === vorher.get(erster.id)) {
+    sp.siegerGrund = bilanz(letzter, erster) !== 0
+      ? { art: 'wertung', text: 'Gleichstand beim Cut – bisherige Runden entscheiden' }
+      : { art: 'los', text: 'Gleichstand beim Cut – durch Los entschieden' };
+  }
+}
+
+// Nach K.-o.- und Cut-Runden: Ausgeschiedene inaktiv setzen
+function ausscheidenMarkieren(t, runde) {
+  const format = t.einstellungen.format;
+  const istDuellRunde = format === 'ko' || t.inKoPhase || (CUT_PROZENT[format] && runde.stufe === 'finale');
+  runde.spiele.forEach((sp) => {
+    if (!sp.ergebnis) return;
+    let raus = [];
+    if (runde.stufe === 'cut') raus = sp.ergebnis.filter((e) => e.raus);
+    else if (istDuellRunde && sp.ergebnis.length >= 2) raus = [sp.ergebnis[1]];
+    raus.forEach((e) => {
+      const tn = t.teilnehmer.get(e.id);
+      if (tn) tn.aktiv = false;
+    });
+  });
+}
+
 // Neue Runde planen (Vorschau aufbauen)
 function rundePlanen(t) {
   const aktive = Array.from(t.teilnehmer.values()).filter((tn) => tn.aktiv);
@@ -732,8 +789,10 @@ function rundePlanen(t) {
   const spiele = [];
   const format = t.einstellungen.format;
 
-  if (format === 'sprint' || format === 'liga') {
-    // Sprint / Liga: alle Teilnehmer in einem Spiel
+  if (format === 'sprint' || format === 'liga' || CUT_PROZENT[format]) {
+    // Sprint / Liga / Cut: alle Teilnehmer in einem Spiel, beim Cut sind die letzten zwei das Finale
+    let stufe = format;
+    if (CUT_PROZENT[format]) stufe = aktive.length === 2 ? 'finale' : 'cut';
     const aufgaben = aufgabenErzeugen(t.einstellungen);
     const teilnehmerIds = aktive.map((tn) => tn.id);
     const stand = {};
@@ -748,11 +807,13 @@ function rundePlanen(t) {
       aufgaben,
       stand,
       ergebnis: null,
+      typ: CUT_PROZENT[format] ? stufe : null,
     });
 
     t.runden.push({
       nr,
-      stufe: format === 'liga' ? 'liga' : 'sprint',
+      stufe,
+      cutRaus: stufe === 'cut' ? cutAnzahl(aktive.length, CUT_PROZENT[format]) : 0,
       start: 0,
       dauerMs: 0,
       ende: 0,
@@ -1106,6 +1167,8 @@ function rundeBeenden(t, leitungSchluessel, jetzt = Date.now()) {
     }
   });
 
+  if (runde.stufe === 'cut') cutAnwenden(t, runde);
+
   // Offene Entscheidungsaufgaben prüfen
   const offeneEntscheidungen = runde.spiele.filter(
     (sp) => sp.entscheidung && !sp.entscheidung.geloestVon && !sp.entscheidung.losEntscheidung
@@ -1115,19 +1178,7 @@ function rundeBeenden(t, leitungSchluessel, jetzt = Date.now()) {
     return runde;
   }
 
-  // K.-o.-Ausscheiden markieren
-  const format = t.einstellungen.format;
-  const istKoRunde = format === 'ko' || t.inKoPhase;
-
-  if (istKoRunde) {
-    runde.spiele.forEach((sp) => {
-      if (sp.ergebnis && sp.ergebnis.length >= 2) {
-        const verliererId = sp.ergebnis[1].id;
-        const tn = t.teilnehmer.get(verliererId);
-        if (tn) tn.aktiv = false;
-      }
-    });
-  }
+  ausscheidenMarkieren(t, runde);
 
   t.phase = 'auswertung';
   return runde;
@@ -1198,6 +1249,18 @@ function turnierAbschliessen(t) {
         };
       }
     }
+  } else if (CUT_PROZENT[format]) {
+    // Von der letzten Runde rückwärts: wer später ausscheidet, steht weiter vorne
+    let naechsterPlatz = 1;
+    for (let rIdx = t.runden.length - 1; rIdx >= 0; rIdx--) {
+      const ergebnis = (t.runden[rIdx].spiele[0].ergebnis || [])
+        .map((e) => t.teilnehmer.get(e.id))
+        .filter((tn) => tn && tn.platz === null)
+        .sort((a, b) => Number(b.aktiv) - Number(a.aktiv));
+      ergebnis.forEach((tn) => { tn.platz = naechsterPlatz++; });
+    }
+    const letzteRunde = t.runden[t.runden.length - 1];
+    if (letzteRunde.stufe === 'finale') t.siegerGrund = letzteRunde.spiele[0].siegerGrund || null;
   } else {
     // K.-o. oder Gruppenphase -> K.-o. (ohne Spiel um Platz 3, Ausgeschiedene nach richtiger Anzahl der letzten Runde gereiht)
     const letzteRunde = t.runden[t.runden.length - 1];
@@ -1302,6 +1365,12 @@ function naechste(t, leitungSchluessel) {
     return t;
   }
 
+  // Cut: Bleibt höchstens einer übrig (andere haben das Turnier verlassen), gibt es kein Finale
+  if (CUT_PROZENT[format] && Array.from(t.teilnehmer.values()).filter((tn) => tn.aktiv).length < 2) {
+    turnierAbschliessen(t);
+    return t;
+  }
+
   rundePlanen(t);
   t.phase = 'vorschau';
   return t;
@@ -1391,17 +1460,7 @@ function antworten(t, teilnehmerSchluessel, { spiel: spielId, index, wert }, jet
       );
 
       if (!nochOffen) {
-        const format = t.einstellungen.format;
-        const istKoRunde = format === 'ko' || t.inKoPhase;
-        if (istKoRunde) {
-          runde.spiele.forEach((sp) => {
-            if (sp.ergebnis && sp.ergebnis.length >= 2) {
-              const verliererId = sp.ergebnis[1].id;
-              const verliererTn = t.teilnehmer.get(verliererId);
-              if (verliererTn) verliererTn.aktiv = false;
-            }
-          });
-        }
+        ausscheidenMarkieren(t, runde);
         t.phase = 'auswertung';
       }
 
@@ -1528,17 +1587,7 @@ function entscheidungTimeoutAufloesen(t, jetzt = Date.now()) {
     }
   });
 
-  const format = t.einstellungen.format;
-  const istKoRunde = format === 'ko' || t.inKoPhase;
-  if (istKoRunde) {
-    runde.spiele.forEach((sp) => {
-      if (sp.ergebnis && sp.ergebnis.length >= 2) {
-        const verliererId = sp.ergebnis[1].id;
-        const verliererTn = t.teilnehmer.get(verliererId);
-        if (verliererTn) verliererTn.aktiv = false;
-      }
-    });
-  }
+  ausscheidenMarkieren(t, runde);
 
   t.phase = 'auswertung';
   return runde;
@@ -1608,6 +1657,7 @@ module.exports = {
   neuesTurnierGleicheKinder,
   // Pure Algorithmen und Helfer für Tests
   gruppenEinteilen,
+  cutAnzahl,
   gruppenKoSetzung,
   koBaumErstellen,
   wertungSpiel,

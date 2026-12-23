@@ -56,6 +56,7 @@ Alle Formate bestehen aus **Runden**. In einer Runde rechnen alle aktiven Kinder
 |---|---|
 | **Sprint** | eine Runde, alle in einem Spiel, eine Rangliste. Gut zum Aufwärmen. |
 | **Liga** | n Sprint-Runden (die Lehrkraft wählt 3 bis 5). Pro Runde Punkte nach Platz (z. B. 10, 8, 6, 5, 4, 3, 2, 1, danach 0), Gesamttabelle. Niemand scheidet aus. |
+| **Cut 50 % / Cut 40 %** | Jeder für sich, alle in einem Spiel. Nach jeder Runde scheiden die unteren 50 % bzw. 40 % aus (aufgerundet, zwei bleiben immer übrig). Bei zwei Verbliebenen ist Finale. |
 | **Gruppenphase → K.-o.** | Gruppen zu 3 bis 5 Kindern, ausgelost und möglichst gleich groß. Je Gruppe 2 bis 3 Runden; jede Runde ist ein Sprint innerhalb der Gruppe, nach Platz gibt es Punkte. Die besten 1 oder 2 je Gruppe kommen in die K.-o.-Phase (die Lehrkraft wählt). Die K.-o.-Phase wird auf die nächste Zweierpotenz aufgefüllt, Freilose bekommen die Gruppenbesten. |
 | **Nur K.-o.** | 1-gegen-1-Duelle. Bei einer Anzahl, die keine Zweierpotenz ist, gibt es Freilose in Runde 1, ausgelost. Verlierer scheiden aus. Optional ein Spiel um Platz 3. |
 

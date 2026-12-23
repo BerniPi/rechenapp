@@ -135,7 +135,9 @@ Genauso `bgbb.env` mit `NAME=rechenheld-bgbb`, `PORT_HOST=8082`, `ENV_DATEI=bgbb
 
 Unter `/turnier` kann jede Lehrkraft ohne Anmeldung ein Rechen-Turnier für die Klasse anlegen.
 
-- **Lehrkraft (Laptop am Beamer)**: Wählt Übungen und Format (Sprint, K.-o.-Duelle, Gruppenphase oder Liga) und zeigt den QR-Code am Beamer.
+- **Lehrkraft (Laptop am Beamer)**: Wählt Übungen und Format (Sprint, K.-o.-Duelle, Cut 50 %/40 %, Gruppenphase oder Liga) und zeigt den QR-Code am Beamer.
+- **Cut 50 % / Cut 40 %**: Jeder rechnet für sich, nach jeder Runde scheidet die untere Hälfte bzw. scheiden die unteren 40 % aus (aufgerundet, zwei bleiben immer übrig). Sind nur noch zwei übrig, ist Finale.
+- **Sprint** gibt es als Zeit-Challenge auch mit 3 und 5 Minuten.
 - **Kinder (Handy)**: Scannen den QR-Code, wählen Spitzname und Bild und landen im Wartebereich. Keine Registrierung, keine Fotos. Bei Verbindungsverlust oder Neuladen wird automatisch wiederverbunden.
 - **Fairness & Live-Anzeige**: Im selben Duell bekommen alle dieselben Aufgaben. Lösungen verlassen nie den Server. Der Beamer zeigt Duelle platzsparend vor Freilosen, die aktuelle Aufgabe des Schnellsten und im Finale beide Bildschirme nebeneinander mit Grün/Rot-Rückmeldung; am Ende folgt die Siegerehrung (Podest 1–3 mit Konfetti). Freilose in der Vorrunde und ausgeschiedene Teilnehmer können ohne Wertung lokal weiterüben.
 - **Reverse-Proxy-Hinweis für SSE**: Für die Live-Anzeige verwendet der Server Server-Sent Events (SSE). Ein vorgeschalteter Reverse-Proxy (z. B. nginx) darf die Verbindung nicht puffern:

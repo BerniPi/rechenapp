@@ -672,8 +672,14 @@
     leiste.innerHTML = namen.length ? `<strong>✨ Freilos</strong>${namen.join('')}` : '';
   }
 
+  function cutText(runde) {
+    const n = runde.spiele[0].teilnehmer.length;
+    return `${n} rechnen mit – ${runde.cutRaus === 1 ? 'der letzte Platz scheidet' : `die letzten ${runde.cutRaus} scheiden`} aus`;
+  }
+
   function spielTitel(sp, idx) {
     if (sp.typ === 'finale') return '🏆 Finale';
+    if (sp.typ === 'cut') return 'Jeder für sich';
     return sp.gruppeNr ? `Gruppe ${sp.gruppeNr}` : `Spiel ${idx + 1}`;
   }
 
@@ -751,9 +757,11 @@
   function vorschauRendern(runde) {
     if (!runde) return;
     $('#vorschau-stufe').textContent = rundeStufenName(runde.stufe, runde.nr);
+    $('#vorschau-info').textContent = runde.stufe === 'cut' ? `✂️ ${cutText(runde)}` : 'Mache dich bereit für die nächste Runde';
     const btnNeuMischen = $('#btn-neu-mischen');
     if (btnNeuMischen) {
-      btnNeuMischen.classList.toggle('versteckt', rolle !== 'leitung' || runde.nr !== 1);
+      // Beim Cut gibt es keine Paarungen zum Mischen
+      btnNeuMischen.classList.toggle('versteckt', rolle !== 'leitung' || runde.nr !== 1 || runde.stufe === 'cut');
     }
     const raster = $('#vorschau-spiele-raster');
     if (!raster) return;
@@ -803,6 +811,10 @@
     kasten.classList.remove('versteckt');
     if (sp.teilnehmer.length > 2) {
       if (uebBtn) uebBtn.classList.add('versteckt');
+      if (runde.stufe === 'cut') {
+        kasten.innerHTML = `<p>✂️ ${cutText(runde)}</p>`;
+        return;
+      }
       const andere = sp.teilnehmer.filter((t) => t.id !== meinTeilnehmer.id);
       const namen = andere.map((t) => `${t.emoji} ${escapeHtml(t.name)}`).join(', ');
       kasten.innerHTML = `<p>${sp.gruppeNr ? `Gruppe ${sp.gruppeNr}` : 'Sprint'}: Du spielst gegen <strong>${namen}</strong></p>`;
@@ -1301,8 +1313,9 @@
         karte.className = 'gruppen-karte';
         karte.innerHTML = `${sp.gruppeNr ? titel : ''}<div class="gruppen-liste" data-verhaeltnis="11">${erg.map((e) => {
           const tn = sp.teilnehmer.find((t) => t.id === e.id) || { name: e.id, emoji: '👤' };
-          return `<div class="gruppen-zeile${e.platz === 1 ? ' sieger' : ''}"><div class="gruppen-inhalt ergebnis">
-            <span class="gruppen-platz">${e.platz}.</span>
+          const klasse = e.raus ? ' raus' : (e.platz === 1 || runde.stufe === 'cut' ? ' sieger' : '');
+          return `<div class="gruppen-zeile${klasse}"><div class="gruppen-inhalt ergebnis">
+            <span class="gruppen-platz">${e.raus ? '✂️' : `${e.platz}.`}</span>
             <span class="gruppen-name">${tn.emoji} ${escapeHtml(tn.name)}</span>
             <span class="gruppen-detail">${escapeHtml(ergebnisWertText(e, sp))}</span>
           </div></div>`;
@@ -1473,6 +1486,10 @@
           $('#kind-ergebnis-emoji').textContent = '🎉';
           $('#kind-ergebnis-titel').textContent = 'Gewonnen!';
           $('#kind-ergebnis-nachricht').textContent = 'Du bist weiter!';
+        } else if (ausgang === 'weiter') {
+          $('#kind-ergebnis-emoji').textContent = '🎉';
+          $('#kind-ergebnis-titel').textContent = 'Du bist weiter!';
+          $('#kind-ergebnis-nachricht').textContent = `Platz ${ich.spielPlatz || ich.platz || '-'} – du hast den Cut geschafft.`;
         } else if (ausgang === 'gruppe') {
           $('#kind-ergebnis-emoji').textContent = '👏';
           $('#kind-ergebnis-titel').textContent = 'Runde beendet!';
@@ -2169,6 +2186,10 @@
   function rundeStufenName(stufe, nr) {
     switch (stufe) {
       case 'sprint': return 'Sprint';
+      case 'cut': {
+        const format = aktuellerZustand && aktuellerZustand.einstellungen && aktuellerZustand.einstellungen.format;
+        return `Cut ${format === 'cut40' ? 40 : 50} % (Runde ${nr})`;
+      }
       case 'finale': return '🏆 Finale';
       case 'halbfinale': return 'Halbfinale';
       case 'viertelfinale': return 'Viertelfinale';
@@ -2375,6 +2396,19 @@
       $('#feld-anzahl').classList.toggle('versteckt', zeit);
       $('#feld-zeit').classList.toggle('versteckt', !zeit);
     });
+
+    // 3 und 5 Minuten gibt es nur im Sprint
+    function zeitenAnpassen() {
+      const sprint = $('#turnier-format').value === 'sprint';
+      const auswahl = $('#turnier-sekunden');
+      auswahl.querySelectorAll('[data-nur-sprint]').forEach((o) => {
+        o.hidden = !sprint;
+        o.disabled = !sprint;
+      });
+      if (!sprint && Number(auswahl.value || 300) > 120) auswahl.value = '120';
+    }
+    $('#turnier-format').addEventListener('change', zeitenAnpassen);
+    zeitenAnpassen();
 
     // Tastatur-Events (Kind) – identisch zu app.js mit Touch/Pointer-Fallback
     const tastaturEl = $('#tastatur');

@@ -945,6 +945,118 @@ pruefe('B6: Sprint mit 4 Kindern bis ende', () => {
   assert.strictEqual(t.teilnehmer.get(kinder[3].id).platz, 4);
 });
 
+pruefe('Cut: Anzahl der Ausscheidenden', () => {
+  assert.strictEqual(Turnier.cutAnzahl(2, 50), 0);
+  assert.strictEqual(Turnier.cutAnzahl(3, 40), 1);
+  assert.strictEqual(Turnier.cutAnzahl(5, 50), 3);
+  assert.strictEqual(Turnier.cutAnzahl(20, 50), 10);
+  assert.strictEqual(Turnier.cutAnzahl(20, 40), 8);
+  assert.strictEqual(Turnier.cutAnzahl(6, 40), 3); // aufgerundet
+  for (const p of [40, 50]) {
+    for (let n = 3; n <= 60; n++) {
+      const raus = Turnier.cutAnzahl(n, p);
+      assert(raus >= 1 && n - raus >= 2, `${n} bei ${p} %`);
+    }
+  }
+});
+
+function cutTurnier(format, n, extra = {}) {
+  const { code, leitung, turnier: t } = Turnier.anlegen({ einstellungen: { format, anzahl: 5, ...extra } });
+  const kinder = Array.from({ length: n }, (_, i) =>
+    Turnier.beitreten(code, { name: `Cutter_${i + 1}`, emoji: H.EMOJIS[i] }));
+  Turnier.starten(t, leitung);
+  return { code, leitung, t, kinder };
+}
+
+// Alle Aktiven rechnen richtig, frühere Kinder schneller
+function cutRundeSpielen({ t, leitung, kinder }, basis) {
+  Turnier.rundeStarten(t, leitung, basis);
+  Turnier.rundeAktivieren(t, basis + 3000);
+  const spiel = t.runden[t.aktuelleRundeNr - 1].spiele[0];
+  kinder.forEach((k, i) => {
+    if (!spiel.teilnehmer.includes(k.id)) return;
+    spiel.aufgaben.forEach((a, idx) => {
+      Turnier.antworten(t, k.schluessel, { spiel: spiel.id, index: idx, wert: a.loesung }, basis + 3100 + i * 500 + idx * 10);
+    });
+  });
+  Turnier.rundeBeenden(t, leitung, basis + 60000);
+}
+
+pruefe('Cut 50 % und 40 %: bis zum Finale mit eindeutigen Plätzen', () => {
+  for (const [format, erwartet] of [['cut50', [10, 5, 2]], ['cut40', [10, 6, 3, 2]]]) {
+    const c = cutTurnier(format, 10);
+    const groessen = [];
+    let basis = 100000;
+    while (c.t.phase !== 'ende') {
+      const runde = c.t.runden[c.t.aktuelleRundeNr - 1];
+      assert.strictEqual(runde.spiele.length, 1);
+      const n = runde.spiele[0].teilnehmer.length;
+      groessen.push(n);
+      assert.strictEqual(runde.stufe, n === 2 ? 'finale' : 'cut');
+      cutRundeSpielen(c, basis);
+      basis += 100000;
+      Turnier.naechste(c.t, c.leitung);
+    }
+    assert.deepStrictEqual(groessen, erwartet);
+    assert.deepStrictEqual(c.kinder.map((k) => c.t.teilnehmer.get(k.id).platz), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  }
+});
+
+pruefe('Cut: zwei Teilnehmer starten direkt mit dem Finale', () => {
+  const { t } = cutTurnier('cut40', 2);
+  assert.strictEqual(t.runden[0].stufe, 'finale');
+});
+
+pruefe('Cut: Gleichstand an der Grenze entscheidet das Los', () => {
+  const { t, leitung } = cutTurnier('cut50', 6);
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  Turnier.rundeBeenden(t, leitung, 9000); // niemand hat gerechnet
+  const sp = t.runden[0].spiele[0];
+  assert.strictEqual(sp.ergebnis.filter((e) => e.raus).length, 3);
+  assert.strictEqual(sp.siegerGrund.art, 'los');
+  assert.strictEqual([...t.teilnehmer.values()].filter((tn) => tn.aktiv).length, 3);
+});
+
+pruefe('Cut: wer das Turnier verlässt, nimmt keinem den Platz weg', () => {
+  const c = cutTurnier('cut40', 3); // einer scheidet aus
+  Turnier.verlassen(c.code, c.kinder[0].schluessel);
+  cutRundeSpielen(c, 100000);
+  const aktiv = c.kinder.map((k) => c.t.teilnehmer.get(k.id).aktiv);
+  assert.deepStrictEqual(aktiv, [false, true, true]);
+  // Alle bis auf einen gehen: Turnier endet ohne Finale
+  c.kinder.slice(2).forEach((k) => Turnier.verlassen(c.code, k.schluessel));
+  Turnier.naechste(c.t, c.leitung);
+  assert.strictEqual(c.t.phase, 'ende');
+  assert.strictEqual(c.t.teilnehmer.get(c.kinder[1].id).platz, 1);
+});
+
+pruefe('Cut: Finale mit Gleichstand geht in die Entscheidungsaufgabe', () => {
+  const { t, leitung, kinder } = cutTurnier('cut50', 2);
+  Turnier.rundeStarten(t, leitung, 1000);
+  Turnier.rundeAktivieren(t, 4000);
+  const sp = t.runden[0].spiele[0];
+  sp.aufgaben.forEach((a, idx) => kinder.forEach((k) => {
+    Turnier.antworten(t, k.schluessel, { spiel: sp.id, index: idx, wert: a.loesung }, 5000 + idx * 100);
+  }));
+  Turnier.rundeBeenden(t, leitung, 9000);
+  assert.strictEqual(t.phase, 'entscheidung');
+  Turnier.antworten(t, kinder[1].schluessel, { spiel: sp.id, index: 0, wert: sp.entscheidung.aufgabe.loesung }, 10000);
+  Turnier.naechste(t, leitung);
+  assert.strictEqual(t.teilnehmer.get(kinder[1].id).platz, 1);
+  assert.strictEqual(t.teilnehmer.get(kinder[0].id).platz, 2);
+});
+
+pruefe('Sprint: 3 und 5 Minuten, andere Formate nicht', () => {
+  for (const sekunden of [180, 300]) {
+    const s = Turnier.anlegen({ einstellungen: { format: 'sprint', art: 'zeit', sekunden } }).turnier;
+    assert.strictEqual(s.einstellungen.sekunden, sekunden);
+    assert(Turnier.aufgabenErzeugen(s.einstellungen).length >= sekunden / 1.5);
+    const k = Turnier.anlegen({ einstellungen: { format: 'ko', art: 'zeit', sekunden } }).turnier;
+    assert.strictEqual(k.einstellungen.sekunden, 60);
+  }
+});
+
 pruefe('B8: Antwort auf eine schon fertige Aufgabenliste liefert ignoriert: true', () => {
   const { code, leitung, turnier: t } = Turnier.anlegen({
     titel: 'Fertig-Test',
